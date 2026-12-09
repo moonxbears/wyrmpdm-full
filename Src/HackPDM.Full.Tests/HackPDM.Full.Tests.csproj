@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="NetArchTest.eNhancedEdition" Version="1.4.5" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.Diagnostics" />
+    <Using Include="System.Text.Json" />
+    <Using Include="HackPDM.Core.Application" />
+    <Using Include="HackPDM.Core.Configuration" />
+    <Using Include="HackPDM.Core.Contracts" />
+    <Using Include="HackPDM.Core.Odoo" />
+    <Using Include="HackPDM.Core.Odoo.Models" />
+    <Using Include="HackPDM.Core.Pdm" />
+    <Using Include="HackPDM.Core.Primitives" />
+    <Using Include="HackPDM.Core.Queries" />
+    <Using Include="HackPDM.Core.Services" />
+    <Using Include="HackPDM.Full.Graph" />
+    <Using Include="HackPDM.Full.Theming" />
+    <Using Include="HackPDM.Presentation.Configuration" />
+    <Using Include="HackPDM.Presentation.Contracts" />
+    <Using Include="HackPDM.Presentation.Navigation" />
+    <Using Include="HackPDM.Presentation.Settings" />
+    <Using Include="HackPDM.Presentation.State" />
+    <Using Include="HackPDM.Presentation.Windowing" />
+    <Using Include="HackPDM.Full.Presentation.Configuration" />
+    <Using Include="HackPDM.Full.Presentation.Controls" />
+    <Using Include="HackPDM.Full.Presentation.FileManager" />
+    <Using Include="HackPDM.Full.Presentation.Graph" />
+    <Using Include="HackPDM.Full.Presentation.Navigation" />
+    <Using Include="HackPDM.Full.Presentation.Settings" />
+    <Using Include="HackPDM.Full.Presentation.Themes" />
+    <Using Include="HackPDM.Full.Tests.Mocks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
+    <ProjectReference Include="..\..\deps\lite\Src\HackPDM.Presentation\HackPDM.Presentation.csproj" />
+    <ProjectReference Include="..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
+    <ProjectReference Include="..\HackPDM.Full.Theming\HackPDM.Full.Theming.csproj" />
+    <ProjectReference Include="..\HackPDM.Full.Presentation\HackPDM.Full.Presentation.csproj" />
+  </ItemGroup>
+
+</Project>

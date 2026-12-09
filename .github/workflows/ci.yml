@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify deps/lite submodule purity & toolchain parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="$(git config --file .gitmodules --get submodule.deps/lite.url)"
+          test "$URL" = "https://github.com/moonxbears/wyrmpdm-lite.git"
+
+          test -z "$(git -C deps/lite status --porcelain)"
+
+          SUB_SHA="$(git -C deps/lite rev-parse HEAD)"
+          git -C deps/lite fetch --depth=50 origin main
+          git -C deps/lite merge-base --is-ancestor "$SUB_SHA" origin/main
+
+          diff -u deps/lite/global.json global.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build HackPDM.Full.sln (Release)
+        run: dotnet build HackPDM.Full.sln -c Release
+
+      - name: Run Full unit & parity architecture tests
+        run: >-
+          dotnet test Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj -c Release --no-build
+          --logger "trx;LogFileName=full-tests.trx" --results-directory TestResults
+
+      - name: Build & test HackPDM.Adapters.sln (Release)
+        run: |
+          dotnet build HackPDM.Adapters.sln -c Release
+          dotnet test Src/Adapters/HackPDM.Adapters.AutomationBridge.Tests/HackPDM.Adapters.AutomationBridge.Tests.csproj -c Release -f net10.0-desktop --no-build --logger "trx;LogFileName=adapter-tests.trx" --results-directory TestResults
+
+      - name: Publish Linux x64 & audit zero-adapter desktop output
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish Src/HackPDM.Full/HackPDM.Full.csproj -c Release -f net10.0-desktop -p:Platform=x64 -r linux-x64 --self-contained true -o publish/HackPDM
+
+          adapter_dlls="$(find publish/HackPDM -maxdepth 1 -type f -name 'HackPDM.Adapters.*' || true)"
+          if [ -n "$adapter_dlls" ]; then
+            echo "::error::Unexpected adapter binaries in default Full publish:"
+            echo "$adapter_dlls"
+            exit 1
+          fi
+
+          server_dlls="$(find publish/HackPDM -maxdepth 1 -type f \( -name 'Microsoft.AspNetCore.*.dll' -o -name 'Grpc.*.dll' -o -name 'HotChocolate.*.dll' -o -name 'ModelContextProtocol*.dll' \) || true)"
+          if [ -n "$server_dlls" ]; then
+            echo "::error::Unexpected server framework DLLs in default Full publish:"
+            echo "$server_dlls"
+            exit 1
+          fi
+
+          font_count="$(find publish/HackPDM/Assets/Fonts -maxdepth 1 -type f -name '*.ttf' | wc -l)"
+          icon_count="$(find publish/HackPDM/Assets/Icons -maxdepth 1 -type f -name '*.svg' | wc -l)"
+          status_count="$(find publish/HackPDM/Assets/StatusIcons -maxdepth 1 -type f -name '*.svg' | wc -l)"
+          echo "Published asset counts: Fonts=$font_count, Icons=$icon_count, StatusIcons=$status_count"
+          test "$font_count" -eq 16
+          test "$icon_count" -eq 224
+          test "$status_count" -eq 10
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-test-results
+          path: TestResults
+          if-no-files-found: ignore

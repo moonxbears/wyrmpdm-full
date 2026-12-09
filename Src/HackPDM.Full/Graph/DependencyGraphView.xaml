@@ -1,0 +1,512 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+	x:Class="HackPDM.Graph.DependencyGraphView"
+	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	xmlns:controls="using:HackPDM.Controls"
+	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+	xmlns:local="using:HackPDM.Graph"
+	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+	xmlns:ut="using:Uno.Themes"
+	xmlns:utu="using:Uno.Toolkit.UI"
+	Background="{ThemeResource BackgroundBrush}"
+	mc:Ignorable="d">
+
+	<Page.Resources>
+		<Style x:Key="InfoLabel" BasedOn="{StaticResource BodySmall}" TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{ThemeResource OnSurfaceVariantBrush}" />
+			<Setter Property="VerticalAlignment" Value="Center" />
+			<Setter Property="Margin" Value="0,0,12,0" />
+		</Style>
+		<Style x:Key="InfoValue" BasedOn="{StaticResource BodyMedium}" TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{ThemeResource OnSurfaceBrush}" />
+			<Setter Property="TextTrimming" Value="CharacterEllipsis" />
+			<Setter Property="IsTextSelectionEnabled" Value="True" />
+		</Style>
+		<Style x:Key="GraphLimitBoxStyle" TargetType="NumberBox">
+			<Setter Property="Minimum" Value="0" />
+			<Setter Property="SmallChange" Value="1" />
+			<Setter Property="LargeChange" Value="5" />
+			<Setter Property="SpinButtonPlacementMode" Value="Inline" />
+		</Style>
+	</Page.Resources>
+
+	<Grid Margin="12" RowDefinitions="Auto,*" RowSpacing="12">
+
+		<!--  Folder Breadcrumb & Pane Controls Bar  -->
+		<Border Grid.Row="0" Style="{StaticResource HackToolbarStyle}">
+			<Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
+				<StackPanel
+					Grid.Column="0"
+					VerticalAlignment="Center"
+					Orientation="Horizontal"
+					Spacing="4">
+					<ToggleButton
+						x:Name="ToggleFoldersPaneBtn"
+						Click="ToggleSidePanes_Click"
+						IsChecked="True"
+						Style="{StaticResource PaneIconToggleButtonStyle}"
+						ToolTipService.ToolTip="Show or hide folders sidebar">
+						<FontIcon FontSize="16" Glyph="&#xE8B7;" />
+						<ut:ControlExtensions.AlternateContent>
+							<FontIcon
+								FontSize="16"
+								Foreground="{ThemeResource PrimaryBrush}"
+								Glyph="&#xE8B7;" />
+						</ut:ControlExtensions.AlternateContent>
+					</ToggleButton>
+					<ToggleButton
+						x:Name="ToggleFilesPaneBtn"
+						Click="ToggleSidePanes_Click"
+						IsChecked="True"
+						Style="{StaticResource PaneIconToggleButtonStyle}"
+						ToolTipService.ToolTip="Show or hide folder files list">
+						<FontIcon FontSize="16" Glyph="&#xE8FD;" />
+						<ut:ControlExtensions.AlternateContent>
+							<FontIcon
+								FontSize="16"
+								Foreground="{ThemeResource PrimaryBrush}"
+								Glyph="&#xE8FD;" />
+						</ut:ControlExtensions.AlternateContent>
+					</ToggleButton>
+				</StackPanel>
+				<BreadcrumbBar
+					x:Name="FolderBreadcrumb"
+					Grid.Column="1"
+					Margin="8,0,0,0"
+					VerticalAlignment="Center"
+					ItemsSource="{x:Bind ViewModel.BreadcrumbPath}">
+					<BreadcrumbBar.ItemTemplate>
+						<DataTemplate x:DataType="controls:TreeData">
+							<StackPanel
+								Padding="3,2"
+								Orientation="Horizontal"
+								Spacing="5"
+								ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}">
+								<controls:FolderIcon
+									VerticalAlignment="Center"
+									IconSize="14"
+									IsOpen="False"
+									IsRoot="{x:Bind IsRootNode, Mode=OneWay}"
+									Origin="{x:Bind Origin, Mode=OneWay}" />
+								<TextBlock
+									VerticalAlignment="Center"
+									FontSize="14"
+									FontWeight="{x:Bind NameFontWeight, Mode=OneWay}"
+									Text="{x:Bind Name}" />
+							</StackPanel>
+						</DataTemplate>
+					</BreadcrumbBar.ItemTemplate>
+				</BreadcrumbBar>
+			</Grid>
+		</Border>
+
+		<Grid Grid.Row="1">
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition x:Name="GraphFoldersCol" Width="264" />
+				<ColumnDefinition Width="Auto" />
+				<ColumnDefinition x:Name="GraphFilesCol" Width="260" />
+				<ColumnDefinition Width="Auto" />
+				<ColumnDefinition Width="*" />
+			</Grid.ColumnDefinitions>
+
+			<!--  Folders pane  -->
+			<controls:FolderTreeView
+				x:Name="GraphFoldersCard"
+				Grid.Column="0"
+				IsLoading="{x:Bind ViewModel.IsTreeLoading, Mode=OneWay}" />
+
+			<controls:PaneSplitter
+				x:Name="GraphFoldersSplitter"
+				Grid.Column="1"
+				DragCompleted="GraphSplitter_DragCompleted"
+				DragDelta="GraphFoldersSplitter_DragDelta"
+				Orientation="Vertical" />
+
+			<!--  Files pane  -->
+			<Border
+				x:Name="GraphFilesCard"
+				Grid.Column="2"
+				Style="{StaticResource HackPaneOutlinedStyle}">
+				<Grid RowDefinitions="Auto,*,Auto">
+					<Grid
+						Grid.Row="0"
+						Padding="16,8,8,4"
+						ColumnDefinitions="*,Auto">
+						<TextBlock Style="{StaticResource HackPaneTitleStyle}" Text="Files" />
+						<CheckBox
+							x:Name="SelectAll"
+							Grid.Column="1"
+							MinWidth="0"
+							Content="Select all"
+							IsThreeState="False" />
+					</Grid>
+					<Grid Grid.Row="1">
+						<ListView
+							x:Name="EntryList"
+							Padding="4,0"
+							controls:SmoothScroll.CacheLength="1.5"
+							controls:SmoothScroll.DisableContainerTransitions="True"
+							controls:SmoothScroll.IsEnabled="True"
+							ItemsSource="{x:Bind ViewModel.Entries}"
+							SelectionMode="Extended">
+							<ListView.ItemContainerStyle>
+								<Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+									<Setter Property="controls:RowSizing.BaseHeight" Value="32" />
+									<Setter Property="controls:RowSizing.BaseFontSize" Value="14" />
+								</Style>
+							</ListView.ItemContainerStyle>
+							<ListView.ItemTemplate>
+								<DataTemplate x:DataType="local:GraphEntryItem">
+									<TextBlock
+										VerticalAlignment="Center"
+										FontWeight="Normal"
+										Text="{x:Bind Name}"
+										TextTrimming="CharacterEllipsis"
+										TextWrapping="NoWrap" />
+								</DataTemplate>
+							</ListView.ItemTemplate>
+						</ListView>
+						<ProgressBar
+							x:Name="EntriesLoadingBar"
+							x:Load="{x:Bind ViewModel.IsEntriesLoading, Mode=OneWay}"
+							Height="3"
+							VerticalAlignment="Top"
+							IsHitTestVisible="False"
+							IsIndeterminate="{x:Bind ViewModel.IsEntriesLoading, Mode=OneWay}" />
+						<Border
+							x:Name="EntriesLoadingOverlay"
+							x:Load="{x:Bind ViewModel.IsEntriesLoading, Mode=OneWay}"
+							Padding="20,16"
+							HorizontalAlignment="Center"
+							VerticalAlignment="Center"
+							Background="{ThemeResource HackSurfaceContainerHighBrush}"
+							CornerRadius="12"
+							IsHitTestVisible="False">
+							<StackPanel Spacing="8">
+								<ProgressRing
+									Width="24"
+									Height="24"
+									HorizontalAlignment="Center"
+									IsActive="{x:Bind ViewModel.IsEntriesLoading, Mode=OneWay}" />
+								<TextBlock
+									Foreground="{ThemeResource OnSurfaceVariantBrush}"
+									Style="{StaticResource BodyMedium}"
+									Text="Loading files…" />
+							</StackPanel>
+						</Border>
+					</Grid>
+					<TextBlock
+						Grid.Row="2"
+						Margin="16,4,16,10"
+						Style="{StaticResource HackCaptionStyle}"
+						Text="{x:Bind ViewModel.EntryCountText, Mode=OneWay}" />
+				</Grid>
+			</Border>
+
+			<controls:PaneSplitter
+				x:Name="GraphFilesSplitter"
+				Grid.Column="3"
+				DragCompleted="GraphSplitter_DragCompleted"
+				DragDelta="GraphFilesSplitter_DragDelta"
+				Orientation="Vertical" />
+
+			<!--  Graph canvas & controls  -->
+			<Grid Grid.Column="4" RowDefinitions="Auto,*,Auto" RowSpacing="8">
+				<StackPanel
+					Grid.Row="0"
+					Orientation="Horizontal"
+					Spacing="8">
+					<utu:Chip
+						x:Name="DirectionChildrenChip"
+						Click="DirectionChip_Click"
+						Content="Children"
+						IsChecked="{x:Bind ViewModel.IsChildrenDirection, Mode=OneWay}"
+						Style="{StaticResource HackFilterChipStyle}"
+						Tag="Children" />
+					<utu:Chip
+						x:Name="DirectionParentsChip"
+						Click="DirectionChip_Click"
+						Content="Parents"
+						IsChecked="{x:Bind ViewModel.IsParentsDirection, Mode=OneWay}"
+						Style="{StaticResource HackFilterChipStyle}"
+						Tag="Parents" />
+					<utu:Chip
+						x:Name="DirectionBothChip"
+						Click="DirectionChip_Click"
+						Content="Both"
+						IsChecked="{x:Bind ViewModel.IsBothDirection, Mode=OneWay}"
+						Style="{StaticResource HackFilterChipStyle}"
+						Tag="Both" />
+					<Border
+						Width="1"
+						Height="24"
+						Margin="4,0"
+						VerticalAlignment="Center"
+						Background="{ThemeResource OutlineVariantBrush}" />
+					<Button
+						Command="{x:Bind ViewModel.ZoomOutCommand}"
+						Style="{StaticResource PaneIconButtonStyle}"
+						ToolTipService.ToolTip="Zoom out">
+						<FontIcon FontSize="14" Glyph="&#xE738;" />
+					</Button>
+					<TextBlock
+						MinWidth="44"
+						VerticalAlignment="Center"
+						Foreground="{ThemeResource OnSurfaceVariantBrush}"
+						Style="{StaticResource LabelLarge}"
+						Text="{x:Bind ViewModel.ZoomText, Mode=OneWay}"
+						TextAlignment="Center" />
+					<Button
+						Command="{x:Bind ViewModel.ZoomInCommand}"
+						Style="{StaticResource PaneIconButtonStyle}"
+						ToolTipService.ToolTip="Zoom in">
+						<FontIcon FontSize="14" Glyph="&#xE710;" />
+					</Button>
+					<Button
+						VerticalAlignment="Center"
+						Command="{x:Bind ViewModel.FitCommand}"
+						Style="{StaticResource AssistChipButtonStyle}"
+						ToolTipService.ToolTip="Show the whole graph">
+						<StackPanel Orientation="Horizontal" Spacing="8">
+							<FontIcon
+								FontSize="16"
+								Foreground="{ThemeResource PrimaryBrush}"
+								Glyph="&#xE9A6;" />
+							<TextBlock VerticalAlignment="Center" Text="Fit" />
+						</StackPanel>
+					</Button>
+					<Button
+						x:Name="LimitsButton"
+						VerticalAlignment="Center"
+						Style="{StaticResource AssistChipButtonStyle}"
+						ToolTipService.ToolTip="Limit how much of the graph is drawn">
+						<StackPanel Orientation="Horizontal" Spacing="8">
+							<FontIcon
+								FontSize="16"
+								Foreground="{ThemeResource PrimaryBrush}"
+								Glyph="&#xE71C;" />
+							<TextBlock VerticalAlignment="Center" Text="{x:Bind ViewModel.LimitsSummary, Mode=OneWay}" />
+						</StackPanel>
+						<Button.Flyout>
+							<Flyout Placement="BottomEdgeAlignedLeft">
+								<StackPanel Width="280" Spacing="12">
+									<TextBlock Style="{StaticResource TitleSmall}" Text="Graph limits" />
+									<TextBlock
+										Foreground="{ThemeResource OnSurfaceVariantBrush}"
+										Style="{StaticResource BodySmall}"
+										Text="0 means no limit."
+										TextWrapping="Wrap" />
+									<NumberBox
+										Header="Depth (steps from the selected files)"
+										Maximum="99"
+										Style="{StaticResource GraphLimitBoxStyle}"
+										ToolTipService.ToolTip="How many links away from a selected file a file may be. 1 shows only the files it uses directly."
+										Value="{x:Bind ViewModel.MaxDepth, Mode=TwoWay}" />
+									<NumberBox
+										Header="Breadth (files under each file)"
+										Maximum="999"
+										Style="{StaticResource GraphLimitBoxStyle}"
+										ToolTipService.ToolTip="How many files each file may show beneath it (the first ones by name)."
+										Value="{x:Bind ViewModel.MaxBreadth, Mode=TwoWay}" />
+									<NumberBox
+										Header="Branches (off the main trunk)"
+										Maximum="99"
+										Style="{StaticResource GraphLimitBoxStyle}"
+										ToolTipService.ToolTip="How far side branches may grow off each selected file's longest chain. 1 keeps the trunk with one-file nubs; higher values let branches grow into sub-trees."
+										Value="{x:Bind ViewModel.MaxBranchDepth, Mode=TwoWay}" />
+									<Button
+										HorizontalAlignment="Right"
+										Command="{x:Bind ViewModel.ClearLimitsCommand}"
+										Content="Clear limits" />
+								</StackPanel>
+							</Flyout>
+						</Button.Flyout>
+					</Button>
+					<Button
+						x:Name="ShowFullGraphButton"
+						x:Load="{x:Bind ViewModel.IsPathFocused, Mode=OneWay}"
+						VerticalAlignment="Center"
+						Command="{x:Bind ViewModel.ShowFullGraphCommand}"
+						Style="{StaticResource AssistChipButtonStyle}"
+						ToolTipService.ToolTip="Show the whole graph again">
+						<StackPanel Orientation="Horizontal" Spacing="8">
+							<TextBlock VerticalAlignment="Center" Text="{x:Bind ViewModel.PathFocusText, Mode=OneWay}" />
+							<FontIcon
+								FontSize="12"
+								Foreground="{ThemeResource PrimaryBrush}"
+								Glyph="&#xE711;" />
+						</StackPanel>
+					</Button>
+					<ProgressRing
+						Width="20"
+						Height="20"
+						IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" />
+				</StackPanel>
+
+				<Border Grid.Row="1" Style="{StaticResource HackPaneOutlinedStyle}">
+					<Grid>
+						<local:NodeGraphView x:Name="Graph" />
+						<TextBlock
+							HorizontalAlignment="Center"
+							VerticalAlignment="Center"
+							Foreground="{ThemeResource OnSurfaceVariantBrush}"
+							IsHitTestVisible="False"
+							Style="{StaticResource BodyMedium}"
+							Text="Pick one or more files to see their dependencies"
+							Visibility="{x:Bind ViewModel.ShowHint, Mode=OneWay}" />
+						<TextBlock
+							Margin="24"
+							HorizontalAlignment="Center"
+							VerticalAlignment="Center"
+							Foreground="{ThemeResource ErrorBrush}"
+							IsHitTestVisible="False"
+							Style="{StaticResource BodyMedium}"
+							Text="{x:Bind ViewModel.GraphErrorText, Mode=OneWay}"
+							TextAlignment="Center"
+							TextWrapping="Wrap"
+							Visibility="{x:Bind ViewModel.HasGraphError, Mode=OneWay}" />
+						<Border
+							x:Name="GraphBusyOverlay"
+							x:Load="{x:Bind ViewModel.IsGraphBusyOverlayVisible, Mode=OneWay}"
+							Margin="0,16,0,0"
+							Padding="16,10"
+							HorizontalAlignment="Center"
+							VerticalAlignment="Top"
+							Background="{ThemeResource HackSurfaceContainerHighBrush}"
+							CornerRadius="12"
+							IsHitTestVisible="False">
+							<StackPanel Orientation="Horizontal" Spacing="10">
+								<ProgressRing
+									Width="18"
+									Height="18"
+									IsActive="{x:Bind ViewModel.IsGraphBusyOverlayVisible, Mode=OneWay}" />
+								<TextBlock
+									VerticalAlignment="Center"
+									Style="{StaticResource BodyMedium}"
+									Text="Building dependency graph…" />
+							</StackPanel>
+						</Border>
+
+						<!--  Details drawer  -->
+						<Border
+							x:Name="DetailsPanel"
+							x:Load="{x:Bind ViewModel.IsDetailsOpen, Mode=OneWay}"
+							Height="320"
+							Margin="8"
+							Padding="12"
+							VerticalAlignment="Bottom"
+							Background="{ThemeResource HackSurfaceContainerHighBrush}"
+							CornerRadius="{ThemeResource HackPanelCornerRadius}">
+							<Grid ColumnDefinitions="310,*" ColumnSpacing="16">
+								<Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+									<Border
+										Padding="12,6"
+										Background="{x:Bind ViewModel.InfoHeaderBrush}"
+										CornerRadius="8">
+										<TextBlock
+											Foreground="White"
+											Style="{StaticResource TitleSmall}"
+											Text="{x:Bind ViewModel.InfoName, Mode=OneWay}"
+											TextTrimming="CharacterEllipsis" />
+									</Border>
+									<Grid Grid.Row="1" ColumnDefinitions="110,*" ColumnSpacing="12">
+										<Border
+											Width="110"
+											Height="90"
+											Background="{ThemeResource HackSurfaceContainerBrush}"
+											CornerRadius="8">
+											<Grid>
+												<Image Source="{x:Bind ViewModel.PreviewImage, Mode=OneWay}" Stretch="Uniform" />
+												<TextBlock
+													HorizontalAlignment="Center"
+													VerticalAlignment="Center"
+													Style="{StaticResource HackCaptionStyle}"
+													Text="{x:Bind ViewModel.PreviewStatusText, Mode=OneWay}"
+													Visibility="{x:Bind ViewModel.IsNoPreviewVisible, Mode=OneWay}" />
+											</Grid>
+										</Border>
+										<StackPanel Grid.Column="1" Spacing="2">
+											<TextBlock Style="{StaticResource InfoValue}" Text="{x:Bind ViewModel.InfoType, Mode=OneWay}" />
+											<TextBlock Style="{StaticResource InfoValue}" Text="{x:Bind ViewModel.InfoSize, Mode=OneWay}" />
+											<TextBlock Style="{StaticResource InfoValue}" Text="{x:Bind ViewModel.InfoVersions, Mode=OneWay}" />
+											<TextBlock Style="{StaticResource InfoValue}" Text="{x:Bind ViewModel.InfoState, Mode=OneWay}" />
+										</StackPanel>
+									</Grid>
+									<Grid
+										Grid.Row="2"
+										ColumnDefinitions="Auto,*"
+										ColumnSpacing="4"
+										RowDefinitions="Auto,Auto,Auto,Auto"
+										RowSpacing="2">
+										<TextBlock Style="{StaticResource InfoLabel}" Text="Folder" />
+										<TextBlock
+											Grid.Column="1"
+											Style="{StaticResource InfoValue}"
+											Text="{x:Bind ViewModel.InfoFolder, Mode=OneWay}"
+											ToolTipService.ToolTip="{x:Bind ViewModel.InfoPathToolTip, Mode=OneWay}" />
+										<TextBlock Grid.Row="1" Style="{StaticResource InfoLabel}" Text="Changed" />
+										<TextBlock
+											Grid.Row="1"
+											Grid.Column="1"
+											Style="{StaticResource InfoValue}"
+											Text="{x:Bind ViewModel.InfoModified, Mode=OneWay}" />
+										<TextBlock Grid.Row="2" Style="{StaticResource InfoLabel}" Text="Uses" />
+										<TextBlock
+											Grid.Row="2"
+											Grid.Column="1"
+											Style="{StaticResource InfoValue}"
+											Text="{x:Bind ViewModel.InfoUses, Mode=OneWay}" />
+										<TextBlock Grid.Row="3" Style="{StaticResource InfoLabel}" Text="Used by" />
+										<TextBlock
+											Grid.Row="3"
+											Grid.Column="1"
+											Style="{StaticResource InfoValue}"
+											Text="{x:Bind ViewModel.InfoUsedBy, Mode=OneWay}" />
+									</Grid>
+									<StackPanel Grid.Row="3" Orientation="Horizontal">
+										<Button
+											Command="{x:Bind ViewModel.FocusDetailNodeCommand}"
+											Content="Graph around it"
+											Style="{StaticResource FilledTonalButtonStyle}"
+											ToolTipService.ToolTip="Draw the graph around this file (or double-click its box)" />
+										<Button
+											Command="{x:Bind ViewModel.LocateDetailCommand}"
+											Content="Show in file manager"
+											Style="{StaticResource TextButtonStyle}" />
+									</StackPanel>
+								</Grid>
+
+								<controls:EntryDetailTabs
+									x:Name="DetailTabs"
+									Grid.Column="1"
+									Margin="0,0,40,0"
+									CompactLayout="True"
+									DetailSource="{x:Bind ViewModel.DetailStore}"
+									Loaded="DetailTabs_Loaded"
+									TabSelectionChanged="DetailTabs_SelectionChanged" />
+
+								<Button
+									Grid.Column="1"
+									Margin="0,8,0,0"
+									HorizontalAlignment="Right"
+									VerticalAlignment="Top"
+									Command="{x:Bind ViewModel.CloseDetailsCommand}"
+									Style="{StaticResource PaneIconButtonStyle}"
+									ToolTipService.ToolTip="Close (Esc)">
+									<FontIcon FontSize="14" Glyph="&#xE711;" />
+								</Button>
+							</Grid>
+						</Border>
+					</Grid>
+				</Border>
+				<TextBlock
+					Grid.Row="2"
+					Margin="4,0"
+					Style="{StaticResource HackCaptionStyle}"
+					Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+					TextTrimming="CharacterEllipsis" />
+			</Grid>
+		</Grid>
+	</Grid>
+</Page>

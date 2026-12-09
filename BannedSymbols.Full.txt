@@ -1,0 +1,7 @@
+T:System.Net.Http.HttpClient;Full modules and protocol adapters must NEVER talk directly to Odoo over HTTP. Route all mutations through HackPDM.Core IPdmWorkflowService and reads through IPdmReadClient.
+T:System.Net.Http.HttpMessageInvoker;Direct outbound HTTP invocation is forbidden in wyrmpdm-full.
+T:System.Net.Http.SocketsHttpHandler;Direct outbound HTTP transport is forbidden in wyrmpdm-full.
+T:System.Net.Http.HttpClientHandler;Direct outbound HTTP transport is forbidden in wyrmpdm-full.
+T:System.Net.WebClient;Direct network access is forbidden in wyrmpdm-full.
+T:System.Net.WebRequest;Direct network access is forbidden in wyrmpdm-full.
+T:System.Net.Sockets.TcpClient;Direct outbound sockets are forbidden in wyrmpdm-full.

@@ -1,0 +1,3 @@
+[submodule "deps/lite"]
+	path = deps/lite
+	url = https://github.com/moonxbears/wyrmpdm-lite.git

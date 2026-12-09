@@ -1,0 +1,41 @@
+name: Bump deps/lite submodule
+
+on:
+  repository_dispatch:
+    types: [lite-updated]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Advance deps/lite to latest origin/main
+        shell: bash
+        run: |
+          set -euo pipefail
+          OLD_SHA="$(git -C deps/lite rev-parse --short HEAD)"
+          git -C deps/lite fetch origin main --tags
+          TARGET="${{ github.event.client_payload.sha || 'origin/main' }}"
+          git -C deps/lite checkout "$TARGET"
+          NEW_SHA="$(git -C deps/lite rev-parse --short HEAD)"
+          echo "OLD_SHA=$OLD_SHA" >> "$GITHUB_ENV"
+          echo "NEW_SHA=$NEW_SHA" >> "$GITHUB_ENV"
+
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/bump-lite-submodule
+          commit-message: "chore(deps): bump deps/lite from ${{ env.OLD_SHA }} to ${{ env.NEW_SHA }}"
+          title: "chore(deps): bump deps/lite (${{ env.OLD_SHA }} -> ${{ env.NEW_SHA }})"
+          body: "Automated update of read-only `deps/lite` submodule. CI will run Full build, `FullParityArchitectureTests`, and Xvfb smoke tests before merge."
+          delete-branch: true

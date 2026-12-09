@@ -1,0 +1,573 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+	x:Class="HackPDM.Themes.ThemeEditorView"
+	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	xmlns:conv="using:HackPDM.Controls"
+	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+	xmlns:not_win="http://uno.ui/not_win"
+	xmlns:tv="using:WinUI.TableView"
+	xmlns:ut="using:Uno.Themes"
+	xmlns:utu="using:Uno.Toolkit.UI"
+	xmlns:vm="using:HackPDM.Themes"
+	xmlns:win="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+	Background="{ThemeResource BackgroundBrush}"
+	mc:Ignorable="d not_win">
+	<Page.Resources>
+		<Style x:Key="SectionHeader" BasedOn="{StaticResource HackPaneTitleStyle}" TargetType="TextBlock">
+			<Setter Property="Margin" Value="0,0,0,8" />
+		</Style>
+		<DataTemplate x:Key="SampleNameCellTemplate" x:DataType="vm:SampleRow">
+			<TextBlock Style="{StaticResource CompactCellTextBlockStyle}" Text="{x:Bind Name}" />
+		</DataTemplate>
+		<DataTemplate x:Key="SampleStatusCellTemplate" x:DataType="vm:SampleRow">
+			<TextBlock Style="{StaticResource CompactCellTextBlockStyle}" Text="{x:Bind Status}" />
+		</DataTemplate>
+		<DataTemplate x:Key="SampleSizeCellTemplate" x:DataType="vm:SampleRow">
+			<TextBlock Style="{StaticResource CompactCellTextBlockStyle}" Text="{x:Bind Size}" />
+		</DataTemplate>
+		<DataTemplate x:Key="SampleModUserCellTemplate" x:DataType="vm:SampleRow">
+			<TextBlock Style="{StaticResource CompactCellTextBlockStyle}" Text="{x:Bind ModUser}" />
+		</DataTemplate>
+	</Page.Resources>
+
+	<Grid Padding="24,20,0,0" ColumnDefinitions="Auto,*" ColumnSpacing="24">
+
+		<!--  Editor: color list | picker and actions  -->
+		<Grid
+			conv:RowSizing.ScalesColumns="True"
+			Margin="0,0,0,20"
+			ColumnDefinitions="300,300"
+			ColumnSpacing="16"
+			RowDefinitions="Auto,*,Auto,Auto"
+			RowSpacing="12">
+
+			<StackPanel Spacing="12">
+				<TextBlock Style="{StaticResource TitleLarge}" Text="Theme" />
+				<ComboBox
+					HorizontalAlignment="Stretch"
+					Header="Colors"
+					ItemsSource="{x:Bind ViewModel.PaletteTitles}"
+					SelectedIndex="{x:Bind ViewModel.SelectedPaletteIndex, Mode=TwoWay}"
+					Style="{StaticResource HackOutlinedComboBoxStyle}" />
+				<StackPanel Spacing="4">
+					<ComboBox
+						HorizontalAlignment="Stretch"
+						Header="Style"
+						ItemsSource="{x:Bind ViewModel.FormTitles}"
+						SelectedIndex="{x:Bind ViewModel.SelectedFormIndex, Mode=TwoWay}"
+						Style="{StaticResource HackOutlinedComboBoxStyle}" />
+					<TextBlock
+						Style="{StaticResource HackCaptionStyle}"
+						Text="{x:Bind ViewModel.FormDescription, Mode=OneWay}"
+						TextWrapping="Wrap" />
+				</StackPanel>
+				<CheckBox
+					Content="Show branching guide lines in folder trees"
+					IsChecked="{x:Bind ViewModel.ShowTreeBranchLines, Mode=TwoWay}" />
+				<TextBlock
+					Foreground="{ThemeResource OnSurfaceVariantBrush}"
+					Style="{StaticResource BodyMedium}"
+					TextWrapping="Wrap">
+					<Run Text="Editing the" />
+					<Run FontWeight="SemiBold" Text="{x:Bind ViewModel.EditingThemeText, Mode=OneWay}" />
+					<Run Text="colors. Color changes apply live, on top of the preset." />
+				</TextBlock>
+				<Border
+					Style="{StaticResource HackBannerWarningStyle}"
+					Visibility="{x:Bind ViewModel.ShowRestartNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+					<Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+						<FontIcon
+							VerticalAlignment="Center"
+							FontSize="16"
+							Foreground="{ThemeResource OnTertiaryContainerBrush}"
+							Glyph="&#xE7BA;" />
+						<TextBlock
+							Grid.Column="1"
+							VerticalAlignment="Center"
+							Foreground="{ThemeResource OnTertiaryContainerBrush}"
+							Style="{StaticResource BodySmall}"
+							Text="{x:Bind ViewModel.RestartNotice, Mode=OneWay}"
+							TextWrapping="Wrap" />
+					</Grid>
+				</Border>
+			</StackPanel>
+
+			<Border
+				x:Name="ColorListHost"
+				x:Load="{x:Bind ViewModel.IsColorListLoaded, Mode=OneWay}"
+				Grid.Row="1"
+				Grid.RowSpan="3"
+				Style="{StaticResource HackPaneOutlinedStyle}">
+				<ListView
+					x:Name="ColorList"
+					Padding="0,4"
+					ItemsSource="{x:Bind ViewModel.DisplayedColors}"
+					SelectedItem="{x:Bind ViewModel.SelectedColor, Mode=OneWay}"
+					SelectionChanged="ColorList_SelectionChanged"
+					SelectionMode="Single">
+					<ListView.ItemTemplate>
+						<DataTemplate x:DataType="vm:ThemeColorItem">
+							<StackPanel Padding="12,4" ToolTipService.ToolTip="{x:Bind Description}">
+								<TextBlock
+									Margin="0,8,0,4"
+									Foreground="{ThemeResource PrimaryBrush}"
+									Style="{StaticResource LabelLarge}"
+									Text="{x:Bind Group}"
+									Visibility="{x:Bind IsGroupStart, Converter={StaticResource BoolToVisibility}}" />
+								<Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+									<Border
+										Width="28"
+										Height="28"
+										Background="{x:Bind Hex, Mode=OneWay, Converter={StaticResource HexToBrush}}"
+										BorderBrush="{ThemeResource OutlineVariantBrush}"
+										BorderThickness="1"
+										CornerRadius="8" />
+									<StackPanel Grid.Column="1" VerticalAlignment="Center">
+										<TextBlock Style="{StaticResource BodyMedium}" Text="{x:Bind Label}" />
+										<TextBlock Style="{StaticResource HackCaptionStyle}" Text="{x:Bind Hex, Mode=OneWay}" />
+									</StackPanel>
+									<TextBlock
+										Grid.Column="2"
+										VerticalAlignment="Center"
+										Foreground="{ThemeResource PrimaryBrush}"
+										Style="{StaticResource LabelSmall}"
+										Text="changed"
+										Visibility="{x:Bind IsOverridden, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+								</Grid>
+							</StackPanel>
+						</DataTemplate>
+					</ListView.ItemTemplate>
+				</ListView>
+			</Border>
+
+			<StackPanel
+				Grid.RowSpan="2"
+				Grid.Column="1"
+				Spacing="8">
+				<TextBlock
+					Margin="0,6,0,0"
+					Style="{StaticResource TitleMedium}"
+					Text="{x:Bind ViewModel.SelectedColor.Label, Mode=OneWay, FallbackValue=''}" />
+				<TextBlock
+					Style="{StaticResource HackCaptionStyle}"
+					Text="{x:Bind ViewModel.SelectedColor.Description, Mode=OneWay, FallbackValue=''}"
+					TextWrapping="Wrap" />
+				<ColorPicker
+					x:Name="Picker"
+					x:Load="{x:Bind ViewModel.IsPickerLoaded, Mode=OneWay}"
+					ColorChanged="Picker_ColorChanged"
+					ColorSpectrumShape="Box"
+					IsAlphaEnabled="True"
+					IsAlphaSliderVisible="True"
+					IsColorChannelTextInputVisible="False"
+					IsColorPreviewVisible="True"
+					IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+					IsHexInputVisible="False"
+					IsMoreButtonVisible="False" />
+				<TextBox
+					Header="Hex (#AARRGGBB or #RRGGBB)"
+					IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+					Style="{StaticResource OutlinedTextBoxStyle}"
+					Text="{x:Bind ViewModel.HexInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+			</StackPanel>
+
+			<StackPanel
+				Grid.Row="2"
+				Grid.RowSpan="2"
+				Grid.Column="1"
+				VerticalAlignment="Bottom"
+				Spacing="8">
+				<Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="8">
+					<Button
+						HorizontalAlignment="Stretch"
+						Command="{x:Bind ViewModel.SaveCommand}"
+						Content="Save theme"
+						Style="{StaticResource FilledButtonStyle}" />
+					<Button
+						Grid.Column="1"
+						HorizontalAlignment="Stretch"
+						Command="{x:Bind ViewModel.RevertCommand}"
+						Content="Undo unsaved"
+						Style="{StaticResource OutlinedButtonStyle}" />
+					<Button
+						Grid.Row="1"
+						HorizontalAlignment="Stretch"
+						Command="{x:Bind ViewModel.ResetSelectedCommand}"
+						Content="Reset color"
+						Style="{StaticResource TextButtonStyle}" />
+					<Button
+						Grid.Row="1"
+						Grid.Column="1"
+						HorizontalAlignment="Stretch"
+						Command="{x:Bind ViewModel.ResetAllCommand}"
+						Content="Reset all colors"
+						Style="{StaticResource TextButtonStyle}" />
+				</Grid>
+				<TextBlock
+					Style="{StaticResource BodyMedium}"
+					Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+					TextWrapping="Wrap" />
+				<TextBlock
+					IsTextSelectionEnabled="True"
+					Style="{StaticResource HackCaptionStyle}"
+					TextWrapping="Wrap">
+					<Run Text="Saved to" />
+					<Run Text="{x:Bind ViewModel.SavePath}" />
+				</TextBlock>
+			</StackPanel>
+		</Grid>
+
+		<!--  Preview: controls from shared styles  -->
+		<ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+			<StackPanel Padding="0,0,24,20" Spacing="16">
+				<TextBlock Style="{StaticResource TitleLarge}" Text="Preview" />
+
+				<StackPanel
+					x:Name="PreviewTopHost"
+					x:Load="{x:Bind ViewModel.IsPreviewTopLoaded, Mode=OneWay}"
+					Spacing="16">
+					<Border Style="{StaticResource HackSettingsCardStyle}">
+						<StackPanel Spacing="6">
+							<TextBlock Style="{StaticResource SectionHeader}" Text="Text" />
+							<TextBlock Style="{StaticResource HeadlineSmall}" Text="Page title" />
+							<TextBlock Style="{StaticResource HackPaneTitleStyle}" Text="Pane title" />
+							<TextBlock Style="{StaticResource BodyMedium}" Text="Body text: labels, list rows and most of the app." />
+							<TextBlock Style="{StaticResource HackCaptionStyle}" Text="Caption: descriptions, column headers and hints" />
+							<TextBlock
+								Foreground="{ThemeResource PrimaryBrush}"
+								Style="{StaticResource LabelLarge}"
+								Text="Primary text: group names and links" />
+							<TextBlock
+								Foreground="{ThemeResource ErrorBrush}"
+								Style="{StaticResource BodyMedium}"
+								Text="Error text" />
+							<HyperlinkButton Content="Hyperlink button" />
+							<StackPanel Orientation="Horizontal" Spacing="12">
+								<FontIcon Glyph="&#xE8B7;" />
+								<SymbolIcon Symbol="Document" />
+								<SymbolIcon Symbol="Folder" />
+								<Rectangle
+									Width="40"
+									Height="16"
+									Fill="{ThemeResource PrimaryBrush}"
+									RadiusX="4"
+									RadiusY="4" />
+								<Rectangle
+									Width="40"
+									Height="16"
+									Fill="{ThemeResource HackSurfaceContainerHighBrush}"
+									RadiusX="4"
+									RadiusY="4"
+									Stroke="{ThemeResource OutlineVariantBrush}" />
+							</StackPanel>
+						</StackPanel>
+					</Border>
+
+					<Border
+						x:Name="PreviewButtonsHost"
+						x:Load="{x:Bind ViewModel.IsPreviewButtonsLoaded, Mode=OneWay}"
+						Style="{StaticResource HackSettingsCardStyle}">
+						<StackPanel Spacing="12">
+							<TextBlock Style="{StaticResource SectionHeader}" Text="Buttons and commands" />
+							<StackPanel Orientation="Horizontal" Spacing="8">
+								<Button Content="Filled" Style="{StaticResource FilledButtonStyle}" />
+								<Button Content="Tonal" Style="{StaticResource FilledTonalButtonStyle}" />
+								<Button Content="Outlined" Style="{StaticResource OutlinedButtonStyle}" />
+								<Button Content="Text" Style="{StaticResource TextButtonStyle}" />
+								<Button
+									Content="Disabled"
+									IsEnabled="False"
+									Style="{StaticResource FilledButtonStyle}" />
+							</StackPanel>
+							<StackPanel Orientation="Horizontal" Spacing="8">
+								<Button Content="Menu" Style="{StaticResource OutlinedButtonStyle}">
+									<Button.Flyout>
+										<MenuFlyout>
+											<MenuFlyoutItem Icon="Download" Text="Get latest" />
+											<MenuFlyoutItem Icon="Upload" Text="Commit" />
+											<MenuFlyoutSeparator />
+											<MenuFlyoutSubItem Text="More">
+												<MenuFlyoutItem Text="Properties" />
+												<MenuFlyoutItem IsEnabled="False" Text="Disabled item" />
+											</MenuFlyoutSubItem>
+										</MenuFlyout>
+									</Button.Flyout>
+								</Button>
+								<Button
+									Click="ShowDialog_Click"
+									Content="Open dialog"
+									Style="{StaticResource OutlinedButtonStyle}" />
+								<Button Content="Assist chip" Style="{StaticResource AssistChipButtonStyle}" />
+							</StackPanel>
+							<StackPanel Orientation="Horizontal" Spacing="8">
+								<utu:Chip
+									Content="Selected chip"
+									IsChecked="True"
+									Style="{StaticResource HackFilterChipStyle}" />
+								<utu:Chip
+									Content="Chip"
+									Style="{StaticResource HackFilterChipStyle}" />
+							</StackPanel>
+							<Border HorizontalAlignment="Left" Style="{StaticResource HackToolbarStyle}">
+								<StackPanel Orientation="Horizontal" Spacing="4">
+									<ToggleButton
+										IsChecked="True"
+										Style="{StaticResource PaneIconToggleButtonStyle}"
+										ToolTipService.ToolTip="Toggle (on)">
+										<FontIcon FontSize="16" Glyph="&#xE8B7;" />
+										<ut:ControlExtensions.AlternateContent>
+											<FontIcon
+												FontSize="16"
+												Foreground="{ThemeResource PrimaryBrush}"
+												Glyph="&#xE8B7;" />
+										</ut:ControlExtensions.AlternateContent>
+									</ToggleButton>
+									<Button Style="{StaticResource PaneIconButtonStyle}" ToolTipService.ToolTip="Refresh">
+										<FontIcon FontSize="16" Glyph="&#xE72C;" />
+									</Button>
+									<Button Style="{StaticResource PaneIconButtonStyle}" ToolTipService.ToolTip="Search">
+										<FontIcon FontSize="16" Glyph="&#xE721;" />
+									</Button>
+									<Button IsEnabled="False" Style="{StaticResource PaneIconButtonStyle}" ToolTipService.ToolTip="Delete (disabled)">
+										<FontIcon FontSize="16" Glyph="&#xE74D;" />
+									</Button>
+								</StackPanel>
+							</Border>
+						</StackPanel>
+					</Border>
+				</StackPanel>
+
+				<Border
+					x:Name="PreviewMiddleHost"
+					x:Load="{x:Bind ViewModel.IsPreviewMiddleLoaded, Mode=OneWay}"
+					Style="{StaticResource HackSettingsCardStyle}">
+					<StackPanel Spacing="12">
+						<TextBlock Style="{StaticResource SectionHeader}" Text="Inputs" />
+						<Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowSpacing="12">
+							<TextBox
+								Header="Text field"
+								PlaceholderText="Placeholder text"
+								Style="{StaticResource OutlinedTextBoxStyle}" />
+							<PasswordBox
+								Grid.Column="1"
+								Header="Password"
+								Password="password"
+								Style="{StaticResource OutlinedPasswordBoxStyle}" />
+						</Grid>
+						<Grid
+							x:Name="PreviewInputs2Grid"
+							x:Load="{x:Bind ViewModel.IsPreviewInputs2Loaded, Mode=OneWay}"
+							ColumnDefinitions="*,*"
+							ColumnSpacing="16"
+							RowDefinitions="Auto,Auto,Auto"
+							RowSpacing="12">
+							<NumberBox
+								Header="Number box"
+								SpinButtonPlacementMode="Inline"
+								Value="42" />
+							<ComboBox
+								Grid.Column="1"
+								HorizontalAlignment="Stretch"
+								Header="Dropdown"
+								SelectedIndex="0"
+								Style="{StaticResource HackOutlinedComboBoxStyle}">
+								<x:String>ilike</x:String>
+								<x:String>=</x:String>
+								<x:String>!=</x:String>
+							</ComboBox>
+							<StackPanel
+								Grid.Row="1"
+								Orientation="Horizontal"
+								Spacing="12">
+								<CheckBox Content="Checked" IsChecked="True" />
+								<CheckBox Content="Unchecked" />
+								<CheckBox Content="Disabled" IsEnabled="False" />
+							</StackPanel>
+							<StackPanel
+								Grid.Row="1"
+								Grid.Column="1"
+								Orientation="Horizontal"
+								Spacing="12">
+								<ToggleSwitch IsOn="True" />
+								<ToggleSwitch IsOn="False" />
+							</StackPanel>
+							<TextBox
+								Grid.Row="2"
+								Header="Disabled field"
+								IsEnabled="False"
+								Style="{StaticResource OutlinedTextBoxStyle}"
+								Text="Can't edit" />
+							<win:RichEditBox
+								Grid.Row="2"
+								Grid.Column="1"
+								MinHeight="60"
+								Header="Rich edit box" />
+							<not_win:TextBox
+								Grid.Row="2"
+								Grid.Column="1"
+								MinHeight="60"
+								AcceptsReturn="True"
+								Header="Multi-line field"
+								Style="{StaticResource OutlinedTextBoxStyle}"
+								TextWrapping="Wrap" />
+						</Grid>
+					</StackPanel>
+				</Border>
+
+				<Border
+					x:Name="PreviewNavHost"
+					x:Load="{x:Bind ViewModel.IsPreviewNavLoaded, Mode=OneWay}"
+					Style="{StaticResource HackSettingsCardStyle}">
+					<StackPanel Spacing="8">
+						<TextBlock Style="{StaticResource SectionHeader}" Text="Navigation" />
+						<BreadcrumbBar x:Name="SampleBreadcrumb" />
+						<TabView
+							Height="120"
+							IsAddTabButtonVisible="False"
+							TabWidthMode="SizeToContent">
+							<TabViewItem Header="History" IsClosable="False">
+								<TextBlock
+									Margin="8"
+									Style="{StaticResource BodyMedium}"
+									Text="Tab content" />
+							</TabViewItem>
+							<TabViewItem Header="Parents" IsClosable="False">
+								<TextBlock
+									Margin="8"
+									Style="{StaticResource BodyMedium}"
+									Text="Second tab" />
+							</TabViewItem>
+							<TabViewItem Header="Children" IsClosable="False" />
+						</TabView>
+					</StackPanel>
+				</Border>
+
+				<Border
+					x:Name="PreviewListsHost"
+					x:Load="{x:Bind ViewModel.IsPreviewListsLoaded, Mode=OneWay}"
+					Style="{StaticResource HackSettingsCardStyle}">
+					<Grid ColumnDefinitions="220,*" ColumnSpacing="16" RowDefinitions="Auto,Auto,Auto">
+						<TextBlock
+							Grid.ColumnSpan="2"
+							Style="{StaticResource SectionHeader}"
+							Text="Trees, lists and tables" />
+						<TreeView
+							x:Name="SampleTree"
+							x:Load="{x:Bind ViewModel.IsPreviewTreeLoaded, Mode=OneWay}"
+							Grid.Row="1"
+							Grid.RowSpan="2"
+							Height="220" />
+						<tv:TableView
+							x:Name="SampleTable"
+							x:Load="{x:Bind ViewModel.IsPreviewTableLoaded, Mode=OneWay}"
+							Grid.Row="1"
+							Grid.Column="1"
+							Height="170"
+							Style="{StaticResource HackReadOnlyTableStyle}">
+							<tv:TableView.Columns>
+								<tv:TableViewTemplateColumn
+									CellTemplate="{StaticResource SampleNameCellTemplate}"
+									Header="Name"
+									SortMemberPath="Name" />
+								<tv:TableViewTemplateColumn
+									CellTemplate="{StaticResource SampleStatusCellTemplate}"
+									Header="Status"
+									SortMemberPath="Status" />
+								<tv:TableViewTemplateColumn
+									CellTemplate="{StaticResource SampleSizeCellTemplate}"
+									Header="Size"
+									SortMemberPath="Size" />
+								<tv:TableViewTemplateColumn
+									CellTemplate="{StaticResource SampleModUserCellTemplate}"
+									Header="Mod User"
+									SortMemberPath="ModUser" />
+							</tv:TableView.Columns>
+						</tv:TableView>
+						<ListView
+							x:Name="SampleList"
+							Grid.Row="2"
+							Grid.Column="1"
+							Height="110"
+							Margin="0,8,0,0"
+							SelectionMode="Single" />
+					</Grid>
+				</Border>
+
+				<Border
+					x:Name="PreviewStatusHost"
+					x:Load="{x:Bind ViewModel.IsPreviewStatusLoaded, Mode=OneWay}"
+					Style="{StaticResource HackSettingsCardStyle}">
+					<StackPanel Spacing="8">
+						<TextBlock Style="{StaticResource SectionHeader}" Text="Status" />
+						<ProgressBar Value="60" />
+						<ProgressBar IsIndeterminate="True" />
+						<StackPanel Orientation="Horizontal" Spacing="16">
+							<ProgressRing IsActive="True" />
+							<ProgressRing IsIndeterminate="False" Value="70" />
+							<InfoBadge Value="5" />
+						</StackPanel>
+						<Border Style="{StaticResource HackBannerInfoStyle}">
+							<Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+								<FontIcon
+									VerticalAlignment="Center"
+									FontSize="16"
+									Foreground="{ThemeResource OnSecondaryContainerBrush}"
+									Glyph="&#xE946;" />
+								<StackPanel Grid.Column="1">
+									<TextBlock
+										Foreground="{ThemeResource OnSecondaryContainerBrush}"
+										Style="{StaticResource TitleSmall}"
+										Text="Info" />
+									<TextBlock
+										Foreground="{ThemeResource OnSecondaryContainerBrush}"
+										Style="{StaticResource BodySmall}"
+										Text="Files committed" />
+								</StackPanel>
+							</Grid>
+						</Border>
+						<Border Style="{StaticResource HackBannerWarningStyle}">
+							<Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+								<FontIcon
+									VerticalAlignment="Center"
+									FontSize="16"
+									Foreground="{ThemeResource OnTertiaryContainerBrush}"
+									Glyph="&#xE7BA;" />
+								<StackPanel Grid.Column="1">
+									<TextBlock
+										Foreground="{ThemeResource OnTertiaryContainerBrush}"
+										Style="{StaticResource TitleSmall}"
+										Text="Warning" />
+									<TextBlock
+										Foreground="{ThemeResource OnTertiaryContainerBrush}"
+										Style="{StaticResource BodySmall}"
+										Text="File is checked out by another user" />
+								</StackPanel>
+							</Grid>
+						</Border>
+						<Border Style="{StaticResource HackBannerErrorStyle}">
+							<Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+								<FontIcon
+									VerticalAlignment="Center"
+									FontSize="16"
+									Foreground="{ThemeResource OnErrorContainerBrush}"
+									Glyph="&#xEA39;" />
+								<StackPanel Grid.Column="1">
+									<TextBlock
+										Foreground="{ThemeResource OnErrorContainerBrush}"
+										Style="{StaticResource TitleSmall}"
+										Text="Error" />
+									<TextBlock
+										Foreground="{ThemeResource OnErrorContainerBrush}"
+										Style="{StaticResource BodySmall}"
+										Text="Could not reach the server" />
+								</StackPanel>
+							</Grid>
+						</Border>
+					</StackPanel>
+				</Border>
+			</StackPanel>
+		</ScrollViewer>
+	</Grid>
+</Page>

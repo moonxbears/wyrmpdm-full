@@ -1,0 +1,54 @@
+<Project Sdk="Uno.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>false</UnoSingleProject>
+    <UnoDisableResizetizer>true</UnoDisableResizetizer>
+    <UnoResizetizerEnabled>false</UnoResizetizerEnabled>
+    <DisableDefaultUnoResizetizerItems>true</DisableDefaultUnoResizetizerItems>
+    <PackageConflictResolution>false</PackageConflictResolution>
+    <TargetFramework>net10.0-desktop</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>HackPDM.Adapters.AutomationBridge.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);NU1605;NU1903;NU1202;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.Text" />
+    <Using Include="System.Text.Json" />
+    <Using Include="System.Text.Json.Nodes" />
+    <Using Include="HackPDM.Adapters.AutomationBridge" />
+    <Using Include="HackPDM.Core.Application" />
+    <Using Include="HackPDM.Core.Configuration" />
+    <Using Include="HackPDM.Core.Contracts" />
+    <Using Include="HackPDM.Core.Odoo" />
+    <Using Include="HackPDM.Core.Pdm" />
+    <Using Include="HackPDM.Core.Primitives" />
+    <Using Include="HackPDM.Core.Queries" />
+    <Using Include="HackPDM.Core.Services" />
+    <Using Include="HackPDM.Presentation.Contracts" />
+    <Using Include="HackPDM.Adapters.AutomationBridge.Tests.TestHelpers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
+    <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Presentation\HackPDM.Presentation.csproj" />
+    <ProjectReference Include="..\..\HackPDM.Full.Presentation\HackPDM.Full.Presentation.csproj" />
+    <ProjectReference Include="..\HackPDM.Adapters.AutomationBridge\HackPDM.Adapters.AutomationBridge.csproj" />
+  </ItemGroup>
+
+</Project>

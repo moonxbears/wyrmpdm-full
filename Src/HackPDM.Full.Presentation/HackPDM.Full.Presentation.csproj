@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
+		<ProjectReference Include="..\..\deps\lite\Src\HackPDM.Presentation\HackPDM.Presentation.csproj" />
+		<ProjectReference Include="..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
+		<ProjectReference Include="..\HackPDM.Full.Theming\HackPDM.Full.Theming.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+		<PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<AdditionalFiles Include="..\..\BannedSymbols.Full.txt" Link="BannedSymbols.Full.txt" />
+	</ItemGroup>
+
+</Project>

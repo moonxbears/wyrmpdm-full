@@ -1,0 +1,933 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+using HackPDM.Controls;
+using HackPDM.Core.Application;
+using HackPDM.Core.Configuration;
+using HackPDM.Core.Contracts;
+using HackPDM.Core.Pdm;
+using HackPDM.Core.Queries;
+using HackPDM.Core.Services;
+using HackPDM.Full.Graph;
+using HackPDM.Full.Presentation.Configuration;
+using HackPDM.Full.Presentation.Graph;
+using HackPDM.Full.Presentation.Navigation;
+using HackPDM.Infrastructure;
+using HackPDM.Presentation.Contracts;
+using HackPDM.Presentation.State;
+using HackPDM.UI.Kernel.Hosting;
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Media;
+
+using Windows.UI;
+
+using DetailRow = HackPDM.Core.Services.EntryRow;
+using GraphIndex = (
+	System.Collections.Generic.Dictionary<int, HackPDM.Full.Graph.GraphNode> NodesById,
+	System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<int>> ChildrenByParent,
+	System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<int>> ParentsByChild);
+
+namespace HackPDM.Graph;
+
+/// <summary>A file in the dependency page's list.</summary>
+[Bindable]
+public sealed class GraphEntryItem( int id, string name )
+{
+	public int Id { get; } = id;
+	public string Name { get; } = name;
+
+	public override string ToString() => Name;
+}
+
+public enum GraphDetailTab
+{
+	History,
+	WhereUsed,
+	Dependents,
+	Properties,
+	Info,
+}
+
+/// <summary>View model for <see cref="DependencyGraphView"/>: folder tree, entries, graph layout, and file details.</summary>
+[Bindable]
+public sealed partial class DependencyGraphViewModel : ObservableObject, IDisposable
+{
+	private enum OpSlot { Tree, Entries, Graph, Detail, Preview, ThemeLayout, FilterLayout }
+
+	private const string LogCategory = nameof( FullNavPageIds.DependencyGraph );
+	private const int EntriesDebounceMs = 75;
+	private const int GraphDebounceMs = 150;
+	private const int LimitsDebounceMs = 120;
+	private static readonly char[] PathSeparators = [ '\\', '/' ];
+
+	private readonly IDependencyGraphService _graphService;
+	private readonly IQueryEntryDetails _details;
+	private readonly IQueryTree _directoryTree;
+	private readonly IPdmReadClient _readClient;
+	private readonly IPreviewImageLoader _previews;
+	private readonly IUiConfigStore _configStore;
+	private readonly FileManagerState? _state;
+	private readonly CancellationTokenSource _lifetimeCts = new();
+	private readonly CancellationTokenSource?[] _opSlots = new CancellationTokenSource?[ 7 ];
+
+	private Dictionary<int, GraphNode> _nodesById = [];
+	private Dictionary<int, List<int>> _childrenByParent = [];
+	private Dictionary<int, List<int>> _parentsByChild = [];
+	private long _previewGeneration;
+	private long _themeGeneration;
+
+	private DependencyGraph _graph = DependencyGraph.Empty;
+	private DependencyGraph _shown = DependencyGraph.Empty;
+	private int _hiddenNodes;
+	private IReadOnlyList<int> _pathTargets = [];
+	private IReadOnlyList<int> _roots = [];
+	private GraphNode? _detailNode;
+	private GraphTheme _currentTheme = GraphTheme.Default;
+	private GraphDetailTab _selectedDetailTab = GraphDetailTab.History;
+	private bool _suppressDirectionReload;
+	private bool _suppressLimitReload;
+
+	public DependencyGraphViewModel(
+		IDependencyGraphService graphService,
+		IQueryEntryDetails details,
+		IQueryTree directoryTree,
+		IPdmReadClient readClient,
+		IPreviewImageLoader previews,
+		IUiConfigStore configStore,
+		FileManagerState? state = null )
+	{
+		_graphService = graphService;
+		_details = details;
+		_directoryTree = directoryTree;
+		_readClient = readClient;
+		_previews = previews;
+		_configStore = configStore;
+		_state = state;
+		DetailStore = new EntryDetailStore( details );
+
+		GraphWorkspaceLayoutSettings layout = _configStore.GlobalData.WorkspaceLayout.GetGraphLayout();
+		UiGuards.RunSuppressed( ref _suppressLimitReload, () =>
+		{
+			MaxDepth = layout.GraphMaxDepth;
+			MaxBreadth = layout.GraphMaxBreadth;
+			MaxBranchDepth = layout.GraphMaxBranchDepth;
+		} );
+		RestoreFromState();
+	}
+
+	public event Action<GraphLayoutResult, GraphTheme>? GraphArranged;
+	public event Action<GraphEntryItem>? SelectEntryInListRequested;
+	public event Action? ClearEntryListSelectionRequested;
+	public event Action<double>? ZoomRequested;
+	public event Action? FitRequested;
+
+	public RangeObservableCollection<TreeData> BreadcrumbPath { get; } = [];
+	public RangeObservableCollection<GraphEntryItem> Entries { get; } = [];
+	public EntryDetailStore DetailStore { get; }
+	public RangeObservableCollection<HistoryRow> HistoryRows => DetailStore.History;
+	public RangeObservableCollection<ParentRow> ParentRows => DetailStore.Parents;
+	public RangeObservableCollection<ChildrenRow> ChildRows => DetailStore.Children;
+	public RangeObservableCollection<PropertiesRow> PropertyRows => DetailStore.Properties;
+	public RangeObservableCollection<VersionRow> VersionRows => DetailStore.Versions;
+
+	public SolidColorBrush InfoHeaderBrush { get; } = new();
+
+	public bool IsDisposed { get; private set; }
+	public Task? PendingLoad { get; set; }
+	public Task? DetailsLoad { get; private set; }
+	public string? SavedFolderPath { get; private set; }
+	public IReadOnlyList<int> Roots => _graph.Roots;
+	public IReadOnlyList<int> SelectedRootIds => _graph.Roots.Count > 0 ? _graph.Roots : _roots;
+	public DependencyGraph ShownGraph => _shown;
+	public GraphNode? DetailNode => _detailNode;
+	public long CurrentThemeGeneration => Volatile.Read( ref _themeGeneration );
+
+	[ObservableProperty] public partial bool IsTreeLoading { get; set; }
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( IsBusy ) )]
+	public partial bool IsEntriesLoading { get; set; }
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( IsBusy ) )]
+	public partial bool IsGraphLoading { get; set; }
+
+	[ObservableProperty] public partial bool IsGraphBusyOverlayVisible { get; set; }
+	[ObservableProperty] public partial bool ShowHint { get; set; } = true;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( HasGraphError ) )]
+	public partial string? GraphErrorText { get; set; }
+	[ObservableProperty] public partial string EntryCountText { get; set; } = string.Empty;
+	[ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
+	[ObservableProperty] public partial string ZoomText { get; set; } = "100%";
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( LimitsSummary ) )]
+	public partial double MaxDepth { get; set; }
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( LimitsSummary ) )]
+	public partial double MaxBreadth { get; set; }
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( LimitsSummary ) )]
+	public partial double MaxBranchDepth { get; set; }
+
+	[ObservableProperty] public partial bool IsPathFocused { get; set; }
+	[ObservableProperty] public partial string PathFocusText { get; set; } = string.Empty;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( IsChildrenDirection ), nameof( IsParentsDirection ), nameof( IsBothDirection ) )]
+	public partial GraphDirection Direction { get; set; } = GraphDirection.Children;
+
+	[ObservableProperty] public partial bool IsDetailsOpen { get; set; }
+	[ObservableProperty] public partial string InfoName { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoType { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoSize { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoVersions { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoState { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoFolder { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoPathToolTip { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoModified { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoUses { get; set; } = string.Empty;
+	[ObservableProperty] public partial string InfoUsedBy { get; set; } = string.Empty;
+	[ObservableProperty]
+	[NotifyCanExecuteChangedFor( nameof( LocateDetailCommand ) )]
+	public partial bool CanLocateDetail { get; set; }
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( IsNoPreviewVisible ) )]
+	public partial ImageSource? PreviewImage { get; set; }
+	[ObservableProperty] public partial string PreviewStatusText { get; set; } = "no preview";
+
+	public bool HasGraphError => !string.IsNullOrEmpty( GraphErrorText );
+	public bool IsBusy => IsEntriesLoading || IsGraphLoading;
+	public bool IsNoPreviewVisible => PreviewImage is null;
+
+	public GraphLimits Limits => new()
+	{
+		MaxDepth = GraphViewRules.ToLimit( MaxDepth ),
+		MaxBreadth = GraphViewRules.ToLimit( MaxBreadth ),
+		MaxBranchDepth = GraphViewRules.ToLimit( MaxBranchDepth ),
+	};
+
+	public string LimitsSummary => GraphViewRules.FormatLimitsSummary( Limits );
+
+	public bool IsChildrenDirection
+	{
+		get => Direction == GraphDirection.Children;
+		set => SetDirectionIf( value, GraphDirection.Children );
+	}
+
+	public bool IsParentsDirection
+	{
+		get => Direction == GraphDirection.Parents;
+		set => SetDirectionIf( value, GraphDirection.Parents );
+	}
+
+	public bool IsBothDirection
+	{
+		get => Direction == GraphDirection.Both;
+		set => SetDirectionIf( value, GraphDirection.Both );
+	}
+
+	public string DetailsText => string.Join( " | ",
+		PreviewStatusText, InfoName, InfoType, InfoSize, InfoVersions,
+		InfoState, InfoFolder, InfoModified, InfoUses, InfoUsedBy );
+
+	partial void OnMaxDepthChanged( double value ) => HandleLimitChanged( value, () => MaxDepth = 0 );
+	partial void OnMaxBreadthChanged( double value ) => HandleLimitChanged( value, () => MaxBreadth = 0 );
+	partial void OnMaxBranchDepthChanged( double value ) => HandleLimitChanged( value, () => MaxBranchDepth = 0 );
+
+	partial void OnDirectionChanged( GraphDirection value )
+	{
+		if( _suppressDirectionReload || IsDisposed )
+			return;
+		PersistSavedGraph();
+		PendingLoad = LoadGraphAsync();
+	}
+
+	[RelayCommand]
+	private void ClearLimits()
+	{
+		if( MaxDepth == 0 && MaxBreadth == 0 && MaxBranchDepth == 0 )
+			return;
+		UiGuards.RunSuppressed( ref _suppressLimitReload, () =>
+		{
+			MaxDepth = 0;
+			MaxBreadth = 0;
+			MaxBranchDepth = 0;
+		} );
+		ApplyLimitsChanged( debounce: false );
+	}
+
+	[RelayCommand]
+	private void ShowFullGraph() => _ = ShowPathsTo( [] );
+
+	[RelayCommand]
+	public void CloseDetails()
+	{
+		CancelOp( OpSlot.Detail );
+		CancelOp( OpSlot.Preview );
+		Interlocked.Increment( ref _previewGeneration );
+		_detailNode = null;
+		IsDetailsOpen = false;
+	}
+
+	[RelayCommand]
+	private void FocusDetailNode()
+	{
+		if( _detailNode is { } node )
+			FocusNode( node );
+	}
+
+	[RelayCommand( CanExecute = nameof( CanLocateDetail ) )]
+	private async Task LocateDetailAsync()
+	{
+		if( IsDisposed || _detailNode is not { } node )
+			return;
+		try
+		{
+			string[] parts = node.Path.Split( PathSeparators, StringSplitOptions.RemoveEmptyEntries );
+			if( parts.Length >= 2 )
+				await HackAppHost.LocateInFileManagerAsync( parts[ 1..^1 ], node.Name );
+		}
+		catch( Exception ex )
+		{
+			HackLogger.Warn( LogCategory, $"Locating '{node.Name}' in file manager failed: {ex.Message}", ex );
+		}
+	}
+
+	[RelayCommand]
+	private void ZoomIn() => ZoomRequested?.Invoke( 1.25 );
+
+	[RelayCommand]
+	private void ZoomOut() => ZoomRequested?.Invoke( 0.8 );
+
+	[RelayCommand]
+	private void Fit() => FitRequested?.Invoke();
+
+	// ------------------------------------------------------------------ state & configuration
+
+	public void SetCurrentTheme( GraphTheme theme ) => _currentTheme = theme;
+	public void SetCurrentForm( GraphForm form ) => _currentTheme = _currentTheme with { Form = form };
+
+	public long BeginThemeUpdate( GraphTheme next )
+	{
+		CancelOp( OpSlot.ThemeLayout );
+		_currentTheme = next;
+		return Interlocked.Increment( ref _themeGeneration );
+	}
+
+	public void SetSelectedDetailTab( GraphDetailTab tab, bool reloadIfOpen = true )
+	{
+		bool changed = _selectedDetailTab != tab;
+		_selectedDetailTab = tab;
+		if( reloadIfOpen && _detailNode is not null && ( changed || DetailsLoad is null ) )
+			_ = LoadDetailTabAsync();
+	}
+
+	public void UpdateZoom( double zoom ) => ZoomText = $"{zoom * 100:0}%";
+
+	public void UpdateStatus( GraphNode? selectedNode )
+		=> StatusText = GraphViewRules.FormatStatusText( _graph, Direction, _hiddenNodes, selectedNode );
+
+	public void SetRoots( IReadOnlyList<int> ids, bool debounce = false )
+	{
+		_roots = ids;
+		_pathTargets = [];
+		UpdatePathFocusText();
+		PersistSavedGraph();
+		PendingLoad = LoadGraphAsync( debounce );
+	}
+
+	public Task ShowPathsTo( IReadOnlyCollection<int> targets )
+	{
+		_pathTargets = [ .. targets.Distinct() ];
+		UpdatePathFocusText();
+		PersistSavedGraph();
+		return PendingLoad = RefilterAsync();
+	}
+
+	public void SaveNavigationState( string? selectedFolderPath )
+	{
+		if( !IsDisposed )
+			PersistSavedGraph( selectedFolderPath );
+	}
+
+	public Task RestoreGraphViewAsync()
+	{
+		if( IsDisposed )
+			return Task.CompletedTask;
+		if( _graph.Nodes.Count > 0 )
+			return PendingLoad = RefilterAsync();
+		if( _roots.Count > 0 )
+			return PendingLoad = LoadGraphAsync();
+		return Task.CompletedTask;
+	}
+
+	public void FocusNode( GraphNode node )
+	{
+		int[] entryIds = [ .. Entries.Select( static e => e.Id ) ];
+		FocusNodePlan plan = GraphViewRules.ComputeFocusPlan( entryIds, _roots, node.Id );
+		if( plan.SelectEntryIndex is int idx )
+			SelectEntryInListRequested?.Invoke( Entries[ idx ] );
+		else if( plan.ClearListSelection )
+			ClearEntryListSelectionRequested?.Invoke();
+
+		if( plan.ShouldReloadRoots )
+			SetRoots( [ node.Id ] );
+	}
+
+	// ------------------------------------------------------------------ loading & filtering
+
+	public Task<DirectoryNode?> LoadDirectoryTreeAsync()
+		=> RunOpAsync<DirectoryNode?>(
+			OpSlot.Tree,
+			async ( token, _ ) =>
+			{
+				IsTreeLoading = true;
+				DirectoryNode? root = _state?.Tree
+					?? await Task.Run( () => _directoryTree.LoadAsync( progress: null, token ), token );
+				if( !IsActive( token ) )
+					return null;
+				if( root is null )
+				{
+					StatusText = "The folder tree could not be read from the server.";
+					return null;
+				}
+				if( _state is not null )
+					_state.Tree ??= root;
+				return root;
+			},
+			"Loading folder tree failed",
+			onError: msg => StatusText = $"The folder tree could not be read: {msg}",
+			onFinally: () => IsTreeLoading = false );
+
+	public Task LoadEntriesAsync( int? directoryId, bool debounce = false )
+	{
+		if( IsDisposed )
+			return Task.CompletedTask;
+
+		Entries.ClearIfNonEmpty();
+		EntryCountText = string.Empty;
+		if( directoryId is not int id || id == 0 )
+		{
+			CancelOp( OpSlot.Entries );
+			IsEntriesLoading = false;
+			EntryCountText = "This folder is not on the server.";
+			return Task.CompletedTask;
+		}
+
+		return RunOpAsync(
+			OpSlot.Entries,
+			async ( token, _ ) =>
+			{
+				IsEntriesLoading = true;
+				if( debounce && !await CtsHelper.DelayAsync( EntriesDebounceMs, token ) )
+					return;
+				if( !IsActive( token ) )
+					return;
+
+				PdmResult<EntryListPageDto>? rowsResult = await Task.Run<PdmResult<EntryListPageDto>?>( async () =>
+					token.IsCancellationRequested
+						? null
+						: await _readClient.ListDirectoryEntriesAsync(
+							new ListEntriesQuery( id, IncludeLocalOnly: false, IncludeDeleted: false ),
+							ct: token ).ConfigureAwait( false ) );
+				if( rowsResult is not { } rows || !IsActive( token ) )
+					return;
+				if( !rows.IsSuccess )
+				{
+					EntryCountText = $"The files could not be read: {rows.Error?.Message ?? "unknown error"}";
+					return;
+				}
+
+				List<GraphEntryItem> items =
+				[
+					.. rows.Value!.Entries
+						.Where( static r => !r.Deleted && !r.LocalOnly && r.EntryId is > 0 )
+						.OrderBy( static r => r.Name, StringComparer.OrdinalIgnoreCase )
+						.Select( static r => new GraphEntryItem( r.EntryId!.Value, r.Name ) )
+				];
+#if WINDOWS
+				Entries.ReplaceAll( items );
+				bool applied = true;
+#else
+				bool applied = await Entries.ReplaceSlicedAsync(
+					items, initialSeedCount: 16, sliceSize: 32, sliceBudgetMs: 6,
+					shouldContinue: () => IsActive( token ), token: token );
+#endif
+				if( applied )
+					EntryCountText = Entries.Count == 1 ? "1 file" : $"{Entries.Count} files";
+			},
+			"Loading folder entries failed",
+			onError: msg => EntryCountText = $"The files could not be read: {msg}",
+			onFinally: () => IsEntriesLoading = false );
+	}
+
+	public Task LoadGraphAsync( bool debounce = false )
+	{
+		if( IsDisposed )
+			return Task.CompletedTask;
+		IReadOnlyList<int> roots = _roots;
+		if( roots.Count == 0 )
+		{
+			CancelOp( OpSlot.Graph );
+			GraphErrorText = null;
+			IsGraphLoading = false;
+			IsGraphBusyOverlayVisible = false;
+			ClearDisplayedGraph( showHint: true );
+			PersistSavedGraph();
+			UpdateStatus( null );
+			return Task.CompletedTask;
+		}
+
+		GraphDirection direction = Direction;
+		return RunOpAsync(
+			OpSlot.Graph,
+			async ( token, _ ) =>
+			{
+				if( debounce && !await CtsHelper.DelayAsync( GraphDebounceMs, token ) )
+					return;
+				if( !IsActive( token ) )
+					return;
+
+				GraphErrorText = null;
+				IsGraphLoading = true;
+				IsGraphBusyOverlayVisible = true;
+
+				PdmResult<DependencyGraph> graphResult = await _graphService.LoadAsync( roots, direction, token );
+				if( !IsActive( token ) )
+					return;
+				if( !graphResult.IsSuccess )
+				{
+					ShowGraphError( $"The dependencies could not be read: {graphResult.Error?.Message ?? "unknown error"}" );
+					return;
+				}
+
+				DependencyGraph loaded = graphResult.Value!;
+				var arranged = await FilterAndArrangeAsync(
+					loaded, direction, Limits, _pathTargets, reindex: true, () => IsActive( token ), token );
+				if( arranged is not { } result || !IsActive( token ) )
+					return;
+
+				GraphErrorText = null;
+				_graph = loaded;
+				CommitFilteredGraph( result.Filtered, result.Indexed, result.Arranged, result.Theme, persistAndUpdateHint: true );
+			},
+			"Loading dependency graph failed",
+			onError: msg => ShowGraphError( $"The dependencies could not be read: {msg}" ),
+			onFinally: () =>
+			{
+				IsGraphBusyOverlayVisible = false;
+				IsGraphLoading = false;
+			} );
+	}
+
+	public Task<GraphLayoutResult?> ArrangeForThemeAsync(
+		GraphTheme prev,
+		GraphTheme next,
+		GraphLayoutResult currentLayout )
+	{
+		if( IsDisposed )
+			return Task.FromResult<GraphLayoutResult?>( null );
+		if( _currentTheme != next )
+			BeginThemeUpdate( next );
+		long gen = Volatile.Read( ref _themeGeneration );
+		if( _graph.Nodes.Count == 0 )
+			return Task.FromResult<GraphLayoutResult?>( null );
+		if( next.Form.Layout == prev.Form.Layout && currentLayout.Nodes.Count > 0 )
+			return Task.FromResult<GraphLayoutResult?>( currentLayout );
+
+		DependencyGraph snapshot = _graph;
+		DependencyGraph shown = _shown;
+		GraphDirection dir = Direction;
+		return RunOpAsync<GraphLayoutResult?>(
+			OpSlot.ThemeLayout,
+			async ( token, _ ) =>
+			{
+				GraphLayoutResult? arranged = await Task.Run( () =>
+					token.IsCancellationRequested ? null : GraphLayout.Arrange( shown, dir, next.Form.Layout ) );
+				return arranged is not null
+					&& IsActive( token )
+					&& gen == Volatile.Read( ref _themeGeneration )
+					&& ReferenceEquals( _graph, snapshot )
+					&& ReferenceEquals( _shown, shown )
+					? arranged
+					: null;
+			},
+			"Rearranging dependency graph for theme failed" );
+	}
+
+	private Task RefilterAsync( bool debounce = false )
+	{
+		if( IsDisposed || _graph.Nodes.Count == 0 )
+			return Task.CompletedTask;
+
+		DependencyGraph snapshot = _graph;
+		bool needsIndex = _nodesById.Count == 0 && snapshot.Nodes.Count > 0;
+		return RunOpAsync(
+			OpSlot.FilterLayout,
+			async ( token, _ ) =>
+			{
+				if( debounce && !await CtsHelper.DelayAsync( LimitsDebounceMs, token ) )
+					return;
+				if( !IsActive( token ) || !ReferenceEquals( _graph, snapshot ) )
+					return;
+				var arranged = await FilterAndArrangeAsync(
+					snapshot, Direction, Limits, _pathTargets, needsIndex,
+					() => IsActive( token ) && ReferenceEquals( _graph, snapshot ), token );
+				if( arranged is { } result && IsActive( token ) && ReferenceEquals( _graph, snapshot ) )
+					CommitFilteredGraph( result.Filtered, result.Indexed, result.Arranged, result.Theme, persistAndUpdateHint: false );
+			},
+			"Filtering dependency graph failed" );
+	}
+
+	private async Task<(FilteredGraph Filtered, GraphLayoutResult Arranged, GraphTheme Theme, GraphIndex? Indexed)?>
+		FilterAndArrangeAsync(
+			DependencyGraph source,
+			GraphDirection dir,
+			GraphLimits limits,
+			IReadOnlyList<int> targets,
+			bool reindex,
+			Func<bool> canContinue,
+			CancellationToken token )
+	{
+		GraphTheme arrangeTheme = _currentTheme;
+		var initial = await Task.Run( () =>
+		{
+			if( token.IsCancellationRequested )
+				return ((FilteredGraph Filtered, GraphLayoutResult Arranged, GraphIndex? Indexed)?)null;
+			FilteredGraph f = GraphFilter.Apply( source, dir, limits, targets );
+			GraphLayoutResult a = GraphLayout.Arrange( f.Graph, dir, arrangeTheme.Form.Layout );
+			GraphIndex? idx = reindex ? GraphViewRules.IndexGraph( source ) : null;
+			return (f, a, idx);
+		} );
+		if( initial is not var (filtered, arranged, indexed) || token.IsCancellationRequested )
+			return null;
+
+		GraphTheme finalTheme = _currentTheme;
+		while( canContinue() && GraphViewRules.NeedsLayoutRearrange( arrangeTheme.Form.Layout, finalTheme.Form.Layout ) )
+		{
+			arrangeTheme = finalTheme;
+			GraphLayoutResult? rearranged = await Task.Run( () =>
+				token.IsCancellationRequested ? null : GraphLayout.Arrange( filtered.Graph, dir, arrangeTheme.Form.Layout ) );
+			if( rearranged is null || token.IsCancellationRequested )
+				return null;
+			arranged = rearranged;
+			finalTheme = _currentTheme;
+		}
+		return (filtered, arranged, GraphViewRules.ResolveFinalRenderTheme( arrangeTheme, _currentTheme ), indexed);
+	}
+
+	private void CommitFilteredGraph(
+		FilteredGraph filtered,
+		GraphIndex? indexed,
+		GraphLayoutResult arranged,
+		GraphTheme finalTheme,
+		bool persistAndUpdateHint )
+	{
+		_shown = filtered.Graph;
+		_hiddenNodes = filtered.HiddenNodes;
+		if( indexed is var (nodesById, childrenByParent, parentsByChild) )
+		{
+			_nodesById = nodesById;
+			_childrenByParent = childrenByParent;
+			_parentsByChild = parentsByChild;
+			if( !persistAndUpdateHint )
+				UpdatePathFocusText();
+		}
+		if( persistAndUpdateHint )
+		{
+			PersistSavedGraph();
+			ShowHint = _graph.Nodes.Count == 0;
+			UpdatePathFocusText();
+		}
+		GraphArranged?.Invoke( arranged, finalTheme );
+	}
+
+	// ------------------------------------------------------------------ details & preview
+
+	public Task ShowDetailsAsync( GraphNode? node, Color headerColor )
+	{
+		if( IsDisposed )
+			return Task.CompletedTask;
+		if( node is null )
+		{
+			CloseDetails();
+			return Task.CompletedTask;
+		}
+
+		bool same = _detailNode?.Id == node.Id && IsDetailsOpen;
+		_detailNode = node;
+		FillInfoCard( node, headerColor, keepPreview: same );
+		IsDetailsOpen = true;
+		if( same )
+			return DetailsLoad ?? Task.CompletedTask;
+
+		DetailStore.Clear();
+		long previewGen = Interlocked.Increment( ref _previewGeneration );
+		return DetailsLoad = Task.WhenAll( LoadDetailTabForNodeAsync( node ), LoadPreviewAsync( node, previewGen ) );
+	}
+
+	public Task LoadDetailTabAsync()
+	{
+		if( IsDisposed )
+			return Task.CompletedTask;
+		DetailStore.Clear();
+		if( _detailNode is not { } node )
+		{
+			CancelOp( OpSlot.Detail );
+			return Task.CompletedTask;
+		}
+		return DetailsLoad = LoadDetailTabForNodeAsync( node );
+	}
+
+	private Task LoadDetailTabForNodeAsync( GraphNode node )
+	{
+		GraphDetailTab tab = _selectedDetailTab;
+		string tabName = EntryDetailStore.TabNames[ (int)tab ];
+		DetailRow row = new() { Id = node.Id, LatestId = node.VersionId > 0 ? node.VersionId : null };
+		return RunOpAsync(
+			OpSlot.Detail,
+			( token, opCts ) => DetailStore.LoadTabAsync(
+				tabName, row, token, () => IsActive( token ) && IsCurrent( OpSlot.Detail, opCts ) && _detailNode?.Id == node.Id ),
+			$"{tab} of '{node.Name}' failed" );
+	}
+
+	private Task LoadPreviewAsync( GraphNode node, long previewGen )
+		=> RunOpAsync(
+			OpSlot.Preview,
+			async ( token, _ ) =>
+			{
+				byte[]? bytes = node.VersionId > 0 ? await _details.GetPreviewImageAsync( node.VersionId, token ) : null;
+				if( !IsCurrentPreview( token, previewGen, node.Id ) )
+					return;
+				ImageSource? image = await _previews.FromBytesAsync( bytes );
+				if( !IsCurrentPreview( token, previewGen, node.Id ) )
+					return;
+				PreviewImage = image;
+				PreviewStatusText = "no preview";
+			},
+			$"Preview of '{node.Name}' failed",
+			onError: _ =>
+			{
+				if( _detailNode?.Id == node.Id )
+					PreviewStatusText = "no preview";
+			} );
+
+	private void FillInfoCard( GraphNode node, Color headerColor, bool keepPreview )
+	{
+		InfoHeaderBrush.Color = headerColor;
+		InfoName = node.Name;
+		string type = node.TypeName.Length > 0 ? node.TypeName : node.Ext.ToUpperInvariant() + " file";
+		InfoType = node.Category.Length > 0 ? $"{type} · {node.Category}" : type;
+		InfoSize = ByteSize.Format( node.Size, " " );
+		InfoVersions = node.Versions switch
+		{
+			0 => "no versions",
+			1 => $"1 version (id {node.VersionId})",
+			_ => $"{node.Versions} versions, latest id {node.VersionId}",
+		};
+		InfoState = node.Deleted ? "Deleted"
+			: node.CheckedOut ? $"Checked out by {( node.CheckoutUser.Length > 0 ? node.CheckoutUser : "someone" )}"
+			: "Not checked out";
+
+		int cut = node.Path.LastIndexOfAny( PathSeparators );
+		InfoFolder = cut > 0 ? node.Path[ ..cut ] : node.Path;
+		InfoPathToolTip = node.Path;
+		InfoModified = DateTime.TryParse(
+			node.Modified, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTime changed )
+			? changed.ToLocalTime().ToString( "g" )
+			: "unknown";
+
+		InfoUses = Related( _childrenByParent.GetValueOrDefault( node.Id ), GraphDirection.Parents );
+		InfoUsedBy = Related( _parentsByChild.GetValueOrDefault( node.Id ), GraphDirection.Children );
+		CanLocateDetail = !node.Deleted
+			&& node.Path.Split( PathSeparators, StringSplitOptions.RemoveEmptyEntries ).Length >= 2;
+
+		if( keepPreview )
+			return;
+		PreviewImage = null;
+		PreviewStatusText = "loading…";
+	}
+
+	// ------------------------------------------------------------------ private helpers
+
+	private void SetDirectionIf( bool isSelected, GraphDirection direction )
+	{
+		if( isSelected )
+			Direction = direction;
+	}
+
+	private void HandleLimitChanged( double value, Action resetToZero )
+	{
+		if( double.IsNaN( value ) )
+		{
+			resetToZero();
+			return;
+		}
+		if( _suppressLimitReload || IsDisposed )
+			return;
+		ApplyLimitsChanged( debounce: true );
+	}
+
+	private void ApplyLimitsChanged( bool debounce )
+	{
+		GraphLimits limits = Limits;
+		GraphWorkspaceLayoutSettings layout = _configStore.GlobalData.WorkspaceLayout.GetGraphLayout();
+		layout.GraphMaxDepth = limits.MaxDepth;
+		layout.GraphMaxBreadth = limits.MaxBreadth;
+		layout.GraphMaxBranchDepth = limits.MaxBranchDepth;
+		_configStore.SaveSafe();
+		PendingLoad = RefilterAsync( debounce );
+	}
+
+	private void UpdatePathFocusText()
+	{
+		IsPathFocused = _pathTargets.Count > 0;
+		PathFocusText = GraphViewRules.FormatPathFocusText( _pathTargets, ResolveNodeName );
+	}
+
+	private string? ResolveNodeName( int id ) => _nodesById.TryGetValue( id, out GraphNode? found ) ? found.Name : null;
+
+	private string Related( IReadOnlyList<int>? ids, GraphDirection hiddenIn )
+		=> GraphViewRules.FormatRelatedSummary( ids, Direction, hiddenIn, ResolveNodeName );
+
+	private void RestoreFromState()
+	{
+		if( _state?.GetGraphState() is not { PendingGraphRoots: null, SavedGraph: { Roots.Count: > 0 } saved } )
+			return;
+		UiGuards.RunSuppressed( ref _suppressDirectionReload, () => Direction = saved.Direction );
+
+		_roots = [ .. saved.Roots ];
+		_pathTargets = [ .. saved.PathTargets ];
+		SavedFolderPath = saved.SelectedFolderPath;
+		if( saved.Graph is { Nodes.Count: > 0 } cached )
+		{
+			_graph = cached;
+			_shown = DependencyGraph.Empty;
+			_hiddenNodes = 0;
+			ShowHint = _graph.Nodes.Count == 0;
+		}
+		UpdatePathFocusText();
+	}
+
+	private void PersistSavedGraph( string? selectedFolderPath = null )
+	{
+		if( _state is null )
+			return;
+		GraphSessionState graphState = _state.GetGraphState();
+		if( _roots.Count == 0 )
+		{
+			graphState.SavedGraph = null;
+			return;
+		}
+		string? folder = selectedFolderPath ?? SavedFolderPath ?? graphState.SavedGraph?.SelectedFolderPath;
+		SavedFolderPath = folder;
+		graphState.SavedGraph = new GraphViewSnapshot(
+			Direction, [ .. _roots ], [ .. _pathTargets ], folder, _graph.Nodes.Count > 0 ? _graph : null );
+	}
+
+	private void ShowGraphError( string err )
+	{
+		ClearDisplayedGraph( showHint: false );
+		StatusText = err;
+		GraphErrorText = err;
+	}
+
+	private void ClearDisplayedGraph( bool showHint )
+	{
+		_graph = DependencyGraph.Empty;
+		_shown = DependencyGraph.Empty;
+		_hiddenNodes = 0;
+		_nodesById.Clear();
+		_childrenByParent.Clear();
+		_parentsByChild.Clear();
+		ShowHint = showHint;
+		CloseDetails();
+		GraphArranged?.Invoke( GraphLayoutResult.Empty, _currentTheme );
+	}
+
+	private async Task<T?> RunOpAsync<T>(
+		OpSlot slot,
+		Func<CancellationToken, CancellationTokenSource, Task<T?>> work,
+		string errorLogPrefix,
+		Action<string>? onError = null,
+		Action? onFinally = null )
+	{
+		if( IsDisposed )
+			return default;
+		(CancellationTokenSource opCts, CancellationTokenSource? linkedCts, CancellationToken token) =
+			CtsHelper.BeginLinked( ref _opSlots[ (int)slot ], _lifetimeCts );
+		using CancellationTokenSource? guard = linkedCts;
+		if( token.IsCancellationRequested )
+			return default;
+
+		try
+		{
+			return await work( token, opCts );
+		}
+		catch( Exception ex ) when( ex is OperationCanceledException or ObjectDisposedException )
+		{
+			return default;
+		}
+		catch( Exception ex )
+		{
+			HackLogger.Warn( LogCategory, $"{errorLogPrefix}: {ex.Message}", ex );
+			if( IsCurrent( slot, opCts ) )
+				onError?.Invoke( ex.Message );
+			return default;
+		}
+		finally
+		{
+			if( IsCurrent( slot, opCts ) )
+				onFinally?.Invoke();
+		}
+	}
+
+	private Task RunOpAsync(
+		OpSlot slot,
+		Func<CancellationToken, CancellationTokenSource, Task> work,
+		string errorLogPrefix,
+		Action<string>? onError = null,
+		Action? onFinally = null )
+		=> RunOpAsync<bool>(
+			slot,
+			async ( token, opCts ) =>
+			{
+				await work( token, opCts );
+				return true;
+			},
+			errorLogPrefix,
+			onError,
+			onFinally );
+
+	private void CancelOp( OpSlot slot ) => CtsHelper.CancelAndDispose( ref _opSlots[ (int)slot ] );
+	private bool IsActive( CancellationToken token ) => !IsDisposed && !token.IsCancellationRequested;
+	private bool IsCurrent( OpSlot slot, CancellationTokenSource opCts )
+		=> !IsDisposed && ReferenceEquals( Volatile.Read( ref _opSlots[ (int)slot ] ), opCts );
+	private bool IsCurrentPreview( CancellationToken token, long previewGen, int nodeId )
+		=> IsActive( token ) && previewGen == Volatile.Read( ref _previewGeneration ) && _detailNode?.Id == nodeId;
+
+	public void Dispose()
+	{
+		if( IsDisposed )
+			return;
+		IsDisposed = true;
+		CtsHelper.CancelAndDispose( _lifetimeCts );
+		for( int i = 0; i < _opSlots.Length; i++ )
+			CtsHelper.CancelAndDispose( ref _opSlots[ i ] );
+		GC.SuppressFinalize( this );
+	}
+}

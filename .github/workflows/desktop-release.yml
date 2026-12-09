@@ -1,0 +1,148 @@
+name: Desktop release (Linux & macOS)
+
+# Builds self-contained Release packages of HackPDM (Full edition, net10.0-desktop)
+# for linux-x64, osx-arm64, and osx-x64 with SHA-256 checksums, verifies lockstep
+# vX.Y.Z tag parity with deps/lite, audits zero-adapter desktop output, and attaches
+# artifacts to GitHub Releases on v* tags.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-14
+            rid: osx-arm64
+          - os: macos-13
+            rid: osx-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Verify lockstep vX.Y.Z tag parity with deps/lite
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          FULL_TAG="${GITHUB_REF#refs/tags/}"
+          git -C deps/lite fetch --tags origin
+          LITE_TAG="$(git -C deps/lite describe --tags --exact-match HEAD 2>/dev/null || true)"
+          if [ "$LITE_TAG" != "$FULL_TAG" ]; then
+            echo "::error::Lockstep tag mismatch! wyrmpdm-full tag is '$FULL_TAG', but deps/lite HEAD is tagged '${LITE_TAG:-<untagged>}'."
+            echo "::error::Tag and release wyrmpdm-lite '$FULL_TAG' first, bump deps/lite to that exact commit, then tag wyrmpdm-full '$FULL_TAG'."
+            exit 1
+          fi
+          echo "Verified lockstep parity: wyrmpdm-full@$FULL_TAG == deps/lite@$LITE_TAG ($(git -C deps/lite rev-parse --short HEAD))"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+          else
+            VERSION="$(sed -n 's/.*<HackPdmVersion[^>]*>\([^<]*\)<\/HackPdmVersion>.*/\1/p' Directory.Build.props | head -n1 | tr -d '[:space:]')"
+          fi
+          echo "HACKPDM_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Building HackPDM $VERSION for ${{ matrix.rid }}"
+
+      - name: Unit & parity architecture tests
+        run: >-
+          dotnet test Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj -c Release
+          -p:HackPdmVersion=${{ env.HACKPDM_VERSION }}
+          --logger "console;verbosity=minimal"
+
+      - name: Publish (Release, self-contained ${{ matrix.rid }})
+        run: >-
+          dotnet publish Src/HackPDM.Full/HackPDM.Full.csproj -c Release -f net10.0-desktop
+          -p:Platform=x64 -r ${{ matrix.rid }} --self-contained true
+          -p:HackPdmVersion=${{ env.HACKPDM_VERSION }}
+          -o publish/HackPDM
+
+      - name: Audit zero-adapter desktop publish output
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ls publish/HackPDM/HackPDM.Adapters.* >/dev/null 2>&1; then
+            echo "::error::Unexpected adapter binaries in default Full publish"
+            exit 1
+          fi
+          if ls publish/HackPDM/Microsoft.AspNetCore.*.dll publish/HackPDM/Grpc.*.dll publish/HackPDM/HotChocolate.*.dll publish/HackPDM/ModelContextProtocol*.dll >/dev/null 2>&1; then
+            echo "::error::Unexpected server framework DLLs in default Full publish"
+            exit 1
+          fi
+          test "$(find publish/HackPDM/Assets/Fonts -maxdepth 1 -type f -name '*.ttf' | wc -l)" -eq 16
+          test "$(find publish/HackPDM/Assets/Icons -maxdepth 1 -type f -name '*.svg' | wc -l)" -eq 224
+          test "$(find publish/HackPDM/Assets/StatusIcons -maxdepth 1 -type f -name '*.svg' | wc -l)" -eq 10
+
+      - name: Add Linux desktop entry
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          cp packaging/linux/hackpdm.desktop publish/HackPDM/
+          cp packaging/linux/install-desktop-entry.sh publish/HackPDM/
+          chmod +x publish/HackPDM/install-desktop-entry.sh
+
+      - name: Archive and SHA-256
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          ARCHIVE="HackPDM-${HACKPDM_VERSION}-${{ matrix.rid }}.tar.gz"
+          tar -C publish -czf "artifacts/${ARCHIVE}" HackPDM
+          (
+            cd artifacts
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+            else
+              shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
+            fi
+            cat "${ARCHIVE}.sha256"
+          )
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hackpdm-${{ env.HACKPDM_VERSION }}-${{ matrix.rid }}
+          path: artifacts
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hackpdm-*-*
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

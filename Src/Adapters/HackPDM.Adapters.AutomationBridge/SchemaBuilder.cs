@@ -1,0 +1,163 @@
+using System.Text.Json.Nodes;
+
+namespace HackPDM.Adapters.AutomationBridge;
+
+/// <summary>Fluent builder for the JSON Schema of a command's <c>arguments</c> object.</summary>
+public sealed class SchemaBuilder
+{
+	private readonly JsonObject _properties = [];
+	private readonly JsonArray _required = [];
+	private bool _additionalProperties;
+
+	public SchemaBuilder String(
+		string name, string description, bool required = false, string? @default = null, IEnumerable<string>? @enum = null )
+	{
+		JsonObject p = Prop( "string", description, @default is null ? null : JsonValue.Create( @default ) );
+		if( @enum is not null )
+			p[ "enum" ] = AutomationValueSerializer.ToValueArray( @enum );
+		return Add( name, p, required );
+	}
+
+	public SchemaBuilder Integer(
+		string name, string description, bool required = false, int? @default = null, int? minimum = null, int? maximum = null )
+	{
+		JsonObject p = Prop( "integer", description, @default is { } d ? JsonValue.Create( d ) : null );
+		if( minimum is not null )
+			p[ "minimum" ] = minimum;
+		if( maximum is not null )
+			p[ "maximum" ] = maximum;
+		return Add( name, p, required );
+	}
+
+	public SchemaBuilder Number( string name, string description, bool required = false, double? @default = null )
+		=> Add( name, Prop( "number", description, @default is { } d ? JsonValue.Create( d ) : null ), required );
+
+	public SchemaBuilder Boolean( string name, string description, bool required = false, bool? @default = null )
+		=> Add( name, Prop( "boolean", description, @default is { } d ? JsonValue.Create( d ) : null ), required );
+
+	public SchemaBuilder IntegerArray( string name, string description, bool required = false, int? minItems = null )
+		=> TypedArray( name, "integer", description, required, minItems );
+
+	public SchemaBuilder StringArray( string name, string description, bool required = false, int? minItems = null )
+		=> TypedArray( name, "string", description, required, minItems );
+
+	public SchemaBuilder ObjectArray( string name, string description, Action<SchemaBuilder> itemSchema, bool required = false )
+	{
+		SchemaBuilder items = new();
+		itemSchema( items );
+		JsonObject p = new() { [ "type" ] = "array", [ "description" ] = description, [ "items" ] = items.Build() };
+		return Add( name, p, required );
+	}
+
+	public SchemaBuilder Array( string name, string description, bool required = false )
+		=> Add( name, new JsonObject { [ "type" ] = "array", [ "description" ] = description }, required );
+
+	public SchemaBuilder Object( string name, string description, bool required = false )
+		=> Add( name, new JsonObject
+		{
+			[ "type" ] = "object", [ "description" ] = description, [ "additionalProperties" ] = true,
+		}, required );
+
+	public SchemaBuilder Any( string name, string description, bool required = false )
+		=> Add( name, new JsonObject { [ "description" ] = description }, required );
+
+	public SchemaBuilder AllowAdditional()
+	{
+		_additionalProperties = true;
+		return this;
+	}
+
+	public SchemaBuilder Add( string name, JsonObject propertySchema, bool required = false )
+	{
+		_properties[ name ] = propertySchema;
+		if( required )
+			_required.Add( name );
+		return this;
+	}
+
+	public JsonObject Build()
+	{
+		JsonObject schema = new()
+		{
+			[ "type" ] = "object",
+			[ "properties" ] = _properties.DeepClone(),
+			[ "additionalProperties" ] = _additionalProperties,
+		};
+		if( _required.Count > 0 )
+			schema[ "required" ] = _required.DeepClone();
+		return schema;
+	}
+
+	public static JsonObject Empty() => new SchemaBuilder().Build();
+
+	public SchemaBuilder Strings( params (string Name, string Description)[] items )
+	{
+		foreach( var (name, desc) in items )
+			String( name, desc );
+		return this;
+	}
+
+	public SchemaBuilder Booleans( params (string Name, string Description, bool Default)[] items )
+	{
+		foreach( var (name, desc, def) in items )
+			Boolean( name, desc, @default: def );
+		return this;
+	}
+
+	public SchemaBuilder Enum<TEnum>( string name, string description, bool required = false, string? @default = null )
+		where TEnum : struct, Enum
+		=> String( name, description, required, @default, System.Enum.GetNames<TEnum>() );
+
+	public SchemaBuilder Dialogs( string description, bool withEnum = true )
+		=> String( "dialogs", description, @default: "auto_ok", @enum: withEnum ? AutomationAwareDialogService.ModeNames : null );
+
+	public SchemaBuilder TimeoutMs( int @default, string description = "Maximum wait", int? min = 0, int? max = null )
+		=> Integer( "timeout_ms", description, @default: @default, minimum: min, maximum: max );
+
+	public SchemaBuilder Path( string description, bool required = false )
+		=> String( "path", description, required );
+
+	public SchemaBuilder VaultPaths()
+		=> StringArray( "paths", "Absolute local file or folder paths inside the vault", required: true, minItems: 1 );
+
+	public SchemaBuilder EntryIds( string description, bool required = false )
+		=> IntegerArray( "entry_ids", description, required, minItems: 1 );
+
+	public SchemaBuilder DirectoryId( string description = "hp.directory id", bool required = false )
+		=> Integer( "directory_id", description, required );
+
+	public SchemaBuilder VersionId( bool required = false )
+		=> Integer( "version_id", "hp.version id", required );
+
+	public SchemaBuilder Limit( int @default, string description, int? max = null, int? min = 1 )
+		=> Integer( "limit", description, @default: @default, minimum: min, maximum: max );
+
+	public SchemaBuilder WindowId( string description = "Only this window", bool required = false )
+		=> Integer( "window_id", description, required );
+
+	public SchemaBuilder Vm( string description = "View model key" )
+		=> String( "vm", description, required: true );
+
+	private static JsonObject Prop( string type, string description, JsonNode? @default )
+	{
+		JsonObject p = new() { [ "type" ] = type };
+		if( !string.IsNullOrEmpty( description ) )
+			p[ "description" ] = description;
+		if( @default is not null )
+			p[ "default" ] = @default;
+		return p;
+	}
+
+	private SchemaBuilder TypedArray( string name, string itemType, string description, bool required, int? minItems )
+	{
+		JsonObject p = new()
+		{
+			[ "type" ] = "array",
+			[ "items" ] = new JsonObject { [ "type" ] = itemType },
+			[ "description" ] = description,
+		};
+		if( minItems is not null )
+			p[ "minItems" ] = minItems;
+		return Add( name, p, required );
+	}
+}
