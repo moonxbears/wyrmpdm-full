@@ -202,6 +202,8 @@ public sealed class McpToolExecutor(
 			case "pdm.execute_logical_delete":
 			{
 				ExecuteLogicalDeleteCommand cmd = DeserializeRequired<ExecuteLogicalDeleteCommand>( args );
+				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+					return McpErrorMapper.ToErrorToolResult( guard.Error );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteLogicalDeleteAsync( cmd, progress, ct ).ConfigureAwait( false ) );

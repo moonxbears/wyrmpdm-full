@@ -98,7 +98,7 @@ jobs:
           fi
           test "$(find publish/HackPDM/Assets/Fonts -maxdepth 1 -type f -name '*.ttf' | wc -l)" -eq 16
           test "$(find publish/HackPDM/Assets/Icons -maxdepth 1 -type f -name '*.svg' | wc -l)" -eq 224
-          test "$(find publish/HackPDM/Assets/StatusIcons -maxdepth 1 -type f -name '*.svg' | wc -l)" -eq 10
+          test "$(find publish/HackPDM/Assets/StatusIcons -maxdepth 1 -type f -name '*.svg' | wc -l)" -eq 9
 
       - name: Add Linux desktop entry
         if: matrix.rid == 'linux-x64'

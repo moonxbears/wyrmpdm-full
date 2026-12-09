@@ -116,9 +116,10 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		GraphWorkspaceLayoutSettings layout = _configStore.GlobalData.WorkspaceLayout.GetGraphLayout();
 		UiGuards.RunSuppressed( ref _suppressLimitReload, () =>
 		{
-			MaxDepth = layout.GraphMaxDepth;
-			MaxBreadth = layout.GraphMaxBreadth;
-			MaxBranchDepth = layout.GraphMaxBranchDepth;
+			MaxDepth = GraphViewRules.ToLimit( layout.GraphMaxDepth, GraphViewRules.ServerMaxDepth );
+			MaxBreadth = GraphViewRules.ToLimit( layout.GraphMaxBreadth, GraphViewRules.MaxBreadthLimit );
+			MaxBranchDepth = GraphViewRules.ToLimit( layout.GraphMaxBranchDepth, GraphViewRules.MaxBranchDepthLimit );
+			LimitFeedbackText = string.Empty;
 		} );
 		RestoreFromState();
 	}
@@ -168,6 +169,12 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	public partial string? GraphErrorText { get; set; }
 	[ObservableProperty] public partial string EntryCountText { get; set; } = string.Empty;
 	[ObservableProperty] public partial string StatusText { get; set; } = string.Empty;
+	[ObservableProperty] public partial string StatusToolTip { get; set; } = string.Empty;
+	[ObservableProperty] public partial string GraphNoticeText { get; set; } = string.Empty;
+	[ObservableProperty] public partial bool IsGraphNoticeVisible { get; set; }
+	[ObservableProperty]
+	[NotifyPropertyChangedFor( nameof( HasLimitFeedback ) )]
+	public partial string LimitFeedbackText { get; set; } = string.Empty;
 	[ObservableProperty] public partial string ZoomText { get; set; } = "100%";
 
 	[ObservableProperty]
@@ -210,14 +217,15 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	[ObservableProperty] public partial string PreviewStatusText { get; set; } = "no preview";
 
 	public bool HasGraphError => !string.IsNullOrEmpty( GraphErrorText );
+	public bool HasLimitFeedback => !string.IsNullOrEmpty( LimitFeedbackText );
 	public bool IsBusy => IsEntriesLoading || IsGraphLoading;
 	public bool IsNoPreviewVisible => PreviewImage is null;
 
 	public GraphLimits Limits => new()
 	{
-		MaxDepth = GraphViewRules.ToLimit( MaxDepth ),
-		MaxBreadth = GraphViewRules.ToLimit( MaxBreadth ),
-		MaxBranchDepth = GraphViewRules.ToLimit( MaxBranchDepth ),
+		MaxDepth = GraphViewRules.ToLimit( MaxDepth, GraphViewRules.ServerMaxDepth ),
+		MaxBreadth = GraphViewRules.ToLimit( MaxBreadth, GraphViewRules.MaxBreadthLimit ),
+		MaxBranchDepth = GraphViewRules.ToLimit( MaxBranchDepth, GraphViewRules.MaxBranchDepthLimit ),
 	};
 
 	public string LimitsSummary => GraphViewRules.FormatLimitsSummary( Limits );
@@ -244,9 +252,12 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		PreviewStatusText, InfoName, InfoType, InfoSize, InfoVersions,
 		InfoState, InfoFolder, InfoModified, InfoUses, InfoUsedBy );
 
-	partial void OnMaxDepthChanged( double value ) => HandleLimitChanged( value, () => MaxDepth = 0 );
-	partial void OnMaxBreadthChanged( double value ) => HandleLimitChanged( value, () => MaxBreadth = 0 );
-	partial void OnMaxBranchDepthChanged( double value ) => HandleLimitChanged( value, () => MaxBranchDepth = 0 );
+	partial void OnMaxDepthChanged( double value )
+		=> HandleLimitChanged( value, GraphViewRules.ServerMaxDepth, "Depth", isServerCapped: true, v => MaxDepth = v );
+	partial void OnMaxBreadthChanged( double value )
+		=> HandleLimitChanged( value, GraphViewRules.MaxBreadthLimit, "Breadth", isServerCapped: false, v => MaxBreadth = v );
+	partial void OnMaxBranchDepthChanged( double value )
+		=> HandleLimitChanged( value, GraphViewRules.MaxBranchDepthLimit, "Branches", isServerCapped: false, v => MaxBranchDepth = v );
 
 	partial void OnDirectionChanged( GraphDirection value )
 	{
@@ -259,7 +270,9 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	[RelayCommand]
 	private void ClearLimits()
 	{
-		if( MaxDepth == 0 && MaxBreadth == 0 && MaxBranchDepth == 0 )
+		bool alreadyZero = MaxDepth == 0 && MaxBreadth == 0 && MaxBranchDepth == 0;
+		LimitFeedbackText = "Limits cleared (0 = no local limit; server max depth 50, max 2,000 files).";
+		if( alreadyZero )
 			return;
 		UiGuards.RunSuppressed( ref _suppressLimitReload, () =>
 		{
@@ -339,7 +352,13 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	public void UpdateZoom( double zoom ) => ZoomText = $"{zoom * 100:0}%";
 
 	public void UpdateStatus( GraphNode? selectedNode )
-		=> StatusText = GraphViewRules.FormatStatusText( _graph, Direction, _hiddenNodes, selectedNode );
+	{
+		StatusText = GraphViewRules.FormatStatusText( _graph, Direction, _hiddenNodes, selectedNode );
+		string notice = GraphViewRules.FormatGraphNotice( _graph, _hiddenNodes, Limits );
+		GraphNoticeText = notice;
+		IsGraphNoticeVisible = notice.Length > 0;
+		StatusToolTip = notice.Length > 0 ? notice : StatusText;
+	}
 
 	public void SetRoots( IReadOnlyList<int> ids, bool debounce = false )
 	{
@@ -770,15 +789,14 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 			Direction = direction;
 	}
 
-	private void HandleLimitChanged( double value, Action resetToZero )
+	private void HandleLimitChanged( double value, int max, string label, bool isServerCapped, Action<double> setClamped )
 	{
-		if( double.IsNaN( value ) )
-		{
-			resetToZero();
-			return;
-		}
 		if( _suppressLimitReload || IsDisposed )
 			return;
+		var (clamped, adjusted, feedback) = GraphViewRules.ClampLimit( value, max, label, isServerCapped );
+		LimitFeedbackText = feedback ?? string.Empty;
+		if( adjusted || double.IsNaN( value ) || Math.Abs( value - clamped ) > 0.001 )
+			UiGuards.RunSuppressed( ref _suppressLimitReload, () => setClamped( clamped ) );
 		ApplyLimitsChanged( debounce: true );
 	}
 

@@ -6,7 +6,7 @@ namespace HackPDM.Full.Tests.Client;
 public sealed class FullIconAssetsTests
 {
 	private static readonly string[] Direct2DHazards = [ "transform-box", "bx:", "<image", "<filter", "<text" ];
-	private static readonly string[] ExpectedStatuses = [ "cm", "co", "ds", "dt", "ft", "if", "lm", "lo", "nv", "ro" ];
+	private static readonly string[] ExpectedStatuses = [ "cm", "co", "dt", "ft", "if", "lm", "lo", "nv", "ro" ];
 
 	private static readonly string[] LiteDatabaseExtensions =
 	[
@@ -76,7 +76,7 @@ public sealed class FullIconAssetsTests
 
 		Assert.Equal( 86, kernelIcons.Length );
 		Assert.Equal( 138, fullIcons.Length );
-		Assert.Equal( 10, statusIcons.Length );
+		Assert.Equal( 9, statusIcons.Length );
 
 		HashSet<string> kernelNames = kernelIcons.Select( Path.GetFileName ).ToHashSet( StringComparer.OrdinalIgnoreCase )!;
 		HashSet<string> fullNames = fullIcons.Select( Path.GetFileName ).ToHashSet( StringComparer.OrdinalIgnoreCase )!;

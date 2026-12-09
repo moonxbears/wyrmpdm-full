@@ -24,11 +24,12 @@ public sealed class Query
 		string? path = null,
 		int maxDepth = 3,
 		bool includeEntryCounts = false,
+		bool includeDeleted = false,
 		CancellationToken ct = default )
 	{
 		EnsureAuthorized( authorizer, "pdm.directory_tree" );
 		PdmResult<DirectoryTreeNodeDto> result = await reads.GetDirectoryTreeAsync(
-			new DirectoryTreeQuery( includeEntryCounts ),
+			new DirectoryTreeQuery( includeEntryCounts, includeDeleted ),
 			progress: null,
 			ct ).ConfigureAwait( false );
 
@@ -90,7 +91,9 @@ public sealed class Query
 			LatestOnly: input.LatestOnly,
 			IncludeDeleted: input.IncludeDeleted,
 			Limit: input.Limit > 0 ? input.Limit : 500,
-			Offset: Math.Max( 0, input.Offset ) );
+			Offset: Math.Max( 0, input.Offset ),
+			PresentLocally: input.PresentLocally,
+			AllVersions: input.AllVersions );
 
 		PdmResult<SearchResultsDto> result = await reads.SearchEntriesAsync( query, ct ).ConfigureAwait( false );
 		return UnwrapOrThrow( result );

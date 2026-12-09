@@ -90,4 +90,111 @@ public sealed class M3_2GraphLogicTests
 		Assert.Equal( [ 1 ], parentsByChild[ 2 ] );
 		Assert.Equal( [ 1 ], parentsByChild[ 3 ] );
 	}
+
+	[Fact]
+	public void ServerLimits_ToLimit_AndClampLimit_HandleBoundariesAndSpecialValues()
+	{
+		Assert.Equal( 50, GraphViewRules.ServerMaxDepth );
+		Assert.Equal( 2000, GraphViewRules.ServerMaxNodes );
+
+		Assert.Equal( 0, GraphViewRules.ToLimit( -5, 50 ) );
+		Assert.Equal( 0, GraphViewRules.ToLimit( double.NaN, 50 ) );
+		Assert.Equal( 0, GraphViewRules.ToLimit( double.NegativeInfinity, 50 ) );
+		Assert.Equal( 50, GraphViewRules.ToLimit( double.PositiveInfinity, 50 ) );
+		Assert.Equal( 50, GraphViewRules.ToLimit( 1e20, 50 ) );
+		Assert.Equal( 13, GraphViewRules.ToLimit( 12.6, 50 ) );
+
+		var nanResult = GraphViewRules.ClampLimit( double.NaN, 50, "Depth", isServerCapped: true );
+		Assert.Equal( 0, nanResult.Value );
+		Assert.True( nanResult.WasAdjusted );
+		Assert.Contains( "reset to 0", nanResult.Feedback );
+
+		var negResult = GraphViewRules.ClampLimit( -1, 50, "Depth" );
+		Assert.Equal( 0, negResult.Value );
+		Assert.True( negResult.WasAdjusted );
+		Assert.Contains( "cannot be negative", negResult.Feedback );
+
+		var infResult = GraphViewRules.ClampLimit( double.PositiveInfinity, 50, "Depth", isServerCapped: true );
+		Assert.Equal( 50, infResult.Value );
+		Assert.True( infResult.WasAdjusted );
+		Assert.Equal( "Depth capped at 50 (server limit).", infResult.Feedback );
+
+		var overLocal = GraphViewRules.ClampLimit( 1200, GraphViewRules.MaxBreadthLimit, "Breadth" );
+		Assert.Equal( GraphViewRules.MaxBreadthLimit, overLocal.Value );
+		Assert.True( overLocal.WasAdjusted );
+		Assert.Equal( $"Breadth capped at {GraphViewRules.MaxBreadthLimit}.", overLocal.Feedback );
+
+		var okResult = GraphViewRules.ClampLimit( 12, 50, "Depth", isServerCapped: true );
+		Assert.Equal( ( 12, false, (string?)null ), okResult );
+	}
+
+	[Fact]
+	public void FormatGraphNotice_SurfacesTruncationAndHiddenNodes()
+	{
+		GraphNode n1 = new( 1, "assy.sldasm", "sldasm", 2048, "CAD", 10, false, false, @"root\assy.sldasm" );
+		GraphNode n2 = new( 2, "part.sldprt", "sldprt", 1024, "CAD", 11, false, true, @"root\part.sldprt" );
+		DependencyGraph truncated = new( [ 1 ], [ n1, n2 ], [ new GraphEdge( 1, 2 ) ], Truncated: true );
+
+		Assert.Equal( string.Empty, GraphViewRules.FormatGraphNotice( DependencyGraph.Empty, 0, GraphLimits.None ) );
+
+		string notice = GraphViewRules.FormatGraphNotice(
+			truncated,
+			hiddenNodes: 3,
+			new GraphLimits { MaxDepth = 2, MaxBreadth = 10 } );
+
+		Assert.Contains( $"max depth {GraphViewRules.ServerMaxDepth}", notice );
+		Assert.Contains( $"max {GraphViewRules.ServerMaxNodes:N0} files", notice );
+		Assert.Contains( "3 loaded files hidden", notice );
+		Assert.Contains( "depth 2 · breadth 10", notice );
+
+		DependencyGraph untruncated = new( [ 1 ], [ n1, n2 ], [ new GraphEdge( 1, 2 ) ], Truncated: false );
+		string singleHidden = GraphViewRules.FormatGraphNotice( untruncated, hiddenNodes: 1, GraphLimits.None );
+		Assert.Equal( "1 loaded file hidden (path filter).", singleHidden );
+	}
+
+	[Theory]
+	[InlineData( 51, 50, "Depth", true, "Depth capped at 50 (server limit)." )]
+	[InlineData( -1, 50, "Depth", true, "Depth cannot be negative; reset to 0." )]
+	[InlineData( double.NaN, 50, "Depth", true, "Depth reset to 0 (no local limit)." )]
+	[InlineData( 1000, GraphViewRules.MaxBreadthLimit, "Breadth", false, "Breadth capped at 999." )]
+	[InlineData( 100, GraphViewRules.MaxBranchDepthLimit, "Branches", false, "Branches capped at 99." )]
+	public void ClampLimit_OutOfRangeValues_ProducePreservedFeedbackText(
+		double input,
+		int max,
+		string label,
+		bool isServerCapped,
+		string expectedFeedback )
+	{
+		var result = GraphViewRules.ClampLimit( input, max, label, isServerCapped );
+		Assert.True( result.WasAdjusted );
+		Assert.Equal( expectedFeedback, result.Feedback );
+		Assert.False( string.IsNullOrEmpty( result.Feedback ) );
+	}
+
+	[Fact]
+	public void DependencyGraphViewModel_HandleLimitChanged_ChecksSuppressionBeforeMutatingFeedback()
+	{
+		string? repoRoot = null;
+		for( DirectoryInfo? dir = new( AppContext.BaseDirectory ); dir is not null; dir = dir.Parent )
+		{
+			if( File.Exists( Path.Combine( dir.FullName, "HackPDM.Full.sln" ) ) )
+			{
+				repoRoot = dir.FullName;
+				break;
+			}
+		}
+		Assert.NotNull( repoRoot );
+
+		string vmPath = Path.Combine( repoRoot!, "Src", "HackPDM.Full", "Graph", "DependencyGraphViewModel.cs" );
+		Assert.True( File.Exists( vmPath ), $"Expected DependencyGraphViewModel.cs at '{vmPath}'." );
+		string source = File.ReadAllText( vmPath );
+
+		int handleIdx = source.IndexOf( "private void HandleLimitChanged(", StringComparison.Ordinal );
+		Assert.True( handleIdx >= 0, "HandleLimitChanged method not found." );
+
+		int guardIdx = source.IndexOf( "if( _suppressLimitReload || IsDisposed )", handleIdx, StringComparison.Ordinal );
+		int feedbackIdx = source.IndexOf( "LimitFeedbackText =", handleIdx, StringComparison.Ordinal );
+		Assert.True( guardIdx > handleIdx, "Expected suppression/disposal guard in HandleLimitChanged." );
+		Assert.True( feedbackIdx > guardIdx, "HandleLimitChanged must check _suppressLimitReload/IsDisposed before assigning LimitFeedbackText so recursive clamped updates do not clear HasLimitFeedback." );
+	}
 }

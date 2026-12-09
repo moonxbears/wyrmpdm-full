@@ -115,8 +115,8 @@ jobs:
           $fontCount = (Get-ChildItem publish/HackPDM/Assets/Fonts -Filter '*.ttf' -File).Count
           $iconCount = (Get-ChildItem publish/HackPDM/Assets/Icons -Filter '*.svg' -File).Count
           $statusCount = (Get-ChildItem publish/HackPDM/Assets/StatusIcons -Filter '*.svg' -File).Count
-          if ($fontCount -ne 16 -or $iconCount -ne 224 -or $statusCount -ne 10) {
-            throw "Expected 16 TTF fonts, 224 Icons SVGs, and 10 StatusIcons SVGs, got $fontCount, $iconCount, and $statusCount"
+          if ($fontCount -ne 16 -or $iconCount -ne 224 -or $statusCount -ne 9) {
+            throw "Expected 16 TTF fonts, 224 Icons SVGs, and 9 StatusIcons SVGs, got $fontCount, $iconCount, and $statusCount"
           }
 
       - name: Sign and verify the app

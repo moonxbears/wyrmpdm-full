@@ -36,6 +36,28 @@ public static class PdmPolicyCommandGuard
 				"Reverting local uncommitted changes is denied under non-destructive policy." );
 		}
 
+		if( !effectivePolicy.AllowDestructive && command.ForceOtherMachine )
+		{
+			return PdmResult.Failure(
+				PdmErrorCode.PolicyDenied,
+				"Force-releasing a checkout held on another machine is denied under non-destructive policy." );
+		}
+
+		return PdmResult.Success();
+	}
+
+	public static PdmResult Validate( PdmExecutionPolicy effectivePolicy, ExecuteLogicalDeleteCommand command )
+	{
+		ArgumentNullException.ThrowIfNull( effectivePolicy );
+		ArgumentNullException.ThrowIfNull( command );
+
+		if( !effectivePolicy.AllowDestructive && command.DeleteUnmodifiedLocalFiles )
+		{
+			return PdmResult.Failure(
+				PdmErrorCode.PolicyDenied,
+				"Deleting unmodified local files during logical delete is denied under non-destructive policy." );
+		}
+
 		return PdmResult.Success();
 	}
 

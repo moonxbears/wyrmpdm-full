@@ -98,10 +98,10 @@ public static class WyrmPdmRestExtensions
 			.WithMetadata( new PdmOperationMetadata( "pdm.probe_server" ) )
 			.WithName( "ProbeServer" );
 
-		api.MapGet( "/directories/tree", async ( string? path, int? maxDepth, bool? includeEntryCounts, IPdmReadClient reads, HttpContext ctx, CancellationToken ct ) =>
+		api.MapGet( "/directories/tree", async ( string? path, int? maxDepth, bool? includeEntryCounts, bool? includeDeleted, IPdmReadClient reads, HttpContext ctx, CancellationToken ct ) =>
 		{
 			PdmResult<DirectoryTreeNodeDto> res = await reads.GetDirectoryTreeAsync(
-				new DirectoryTreeQuery( includeEntryCounts ?? false ), null, ct ).ConfigureAwait( false );
+				new DirectoryTreeQuery( includeEntryCounts ?? false, includeDeleted ?? false ), null, ct ).ConfigureAwait( false );
 			if( res.IsSuccess && res.Value is not null )
 			{
 				DirectoryTreeNodeDto node = FilterTree( res.Value, path, maxDepth );
@@ -145,11 +145,12 @@ public static class WyrmPdmRestExtensions
 			int id,
 			string facet,
 			int? versionId,
+			bool? allVersions,
 			IPdmReadClient reads,
 			HttpContext ctx,
 			CancellationToken ct ) =>
 		{
-			EntryDetailQuery query = new( id, versionId );
+			EntryDetailQuery query = new( id, versionId, allVersions ?? false );
 			return facet.ToLowerInvariant() switch
 			{
 				"history" => PdmHttpResultMapper.ToHttpResult( await reads.GetEntryHistoryAsync( query, ct ).ConfigureAwait( false ), ctx ),

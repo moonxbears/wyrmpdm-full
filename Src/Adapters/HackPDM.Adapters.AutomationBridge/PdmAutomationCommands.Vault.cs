@@ -67,6 +67,8 @@ public static partial class PdmAutomationCommands
 					node = snap.NodeId is int nid ? new { id = nid, name = snap.NodeName } : null,
 					rootDirectory = snap.RootDirectoryId is int rid ? new { id = rid, name = "root" } : null,
 					vault = snap.VaultRootPath,
+					isPdmAdmin = status?.IsPdmAdmin ?? snap.IsPdmAdmin,
+					credentialStoreDegraded = status?.CredentialStoreDegraded ?? snap.CredentialStoreDegraded,
 					clientVersion = ClientUpdate.CurrentText,
 					lookups = new
 					{
@@ -112,11 +114,12 @@ public static partial class PdmAutomationCommands
 		dirs.Add( "tree", "Directory tree",
 			"The merged server + local folder tree of the vault.",
 			static s => s.Path( "Start at this folder, relative to the vault root, '/'-separated" )
-				.Integer( "max_depth", "Levels of children to include", @default: 3, minimum: 0, maximum: 64 ),
+				.Integer( "max_depth", "Levels of children to include", @default: 3, minimum: 0, maximum: 64 )
+				.Boolean( "include_deleted", "Include deleted folders", @default: false ),
 			async ( a, _, token ) =>
 			{
 				DirectoryTreeNodeDto root = UnwrapPdm( await services.Reads.GetDirectoryTreeAsync(
-					new DirectoryTreeQuery(), ct: token ).ConfigureAwait( false ) );
+					new DirectoryTreeQuery( IncludeDeleted: a.Bool( "include_deleted", false ) ), ct: token ).ConfigureAwait( false ) );
 				string[] segments = a.PathSegments();
 				DirectoryTreeNodeDto start = segments.Length == 0 ? root : FindTreeNodeBySegments( root, segments )
 					?? throw AutomationException.NotFound( $"folder '{a.String( "path" )}' not found" );
@@ -188,9 +191,14 @@ public static partial class PdmAutomationCommands
 			async ( a, _, ct ) => UnwrapPdm( await services.Reads.GetEntryHistoryAsync(
 				new EntryDetailQuery( a.RequiredInt( "entry_id" ), a.Int( "latest_version_id" ) ), ct ).ConfigureAwait( false ) ) );
 
-		entries.Add( "parents", "Where used", "Versions that reference the entry's latest version.", entrySchema,
+		entries.Add( "parents", "Where used", "Versions that reference the entry's latest version (or all versions).",
+			s =>
+			{
+				entrySchema( s );
+				s.Boolean( "all_versions", "Query parents across all versions of the entry", @default: false );
+			},
 			async ( a, _, ct ) => UnwrapPdm( await services.Reads.GetEntryParentsAsync(
-				new EntryDetailQuery( a.RequiredInt( "entry_id" ), a.Int( "latest_version_id" ) ), ct ).ConfigureAwait( false ) ) );
+				new EntryDetailQuery( a.RequiredInt( "entry_id" ), a.Int( "latest_version_id" ), a.Bool( "all_versions", false ) ), ct ).ConfigureAwait( false ) ) );
 
 		entries.Add( "children", "Dependencies", "Versions the entry's latest version references.", entrySchema,
 			async ( a, _, ct ) => UnwrapPdm( await services.Reads.GetEntryChildrenAsync(
@@ -337,7 +345,9 @@ public static partial class PdmAutomationCommands
 				.Booleans(
 					("checked_out_to_me", "Only entries checked out to the signed-in user", false),
 					("deleted", "Only entries logically deleted on the server", false),
-					("local_only", "Only local files that are not on the server", false) )
+					("local_only", "Only local files that are not on the server", false),
+					("all_versions", "Search across all historical versions", false),
+					("present_locally", "Only entries present in the local vault", false) )
 				.Integer( "max_results", "Maximum results", @default: 200, minimum: 1, maximum: 100_000 )
 				.ObjectArray(
 					"properties",
@@ -351,6 +361,8 @@ public static partial class PdmAutomationCommands
 				bool checkedOutToMe = a.Bool( "checked_out_to_me", false );
 				bool deleted = a.Bool( "deleted", false );
 				bool localOnly = a.Bool( "local_only", false );
+				bool allVersions = a.Bool( "all_versions", false );
+				bool presentLocally = a.Bool( "present_locally", false );
 				string fileName = a.String( "file_name" ) ?? "";
 				string comparer = a.String( "comparer" ) ?? "ilike";
 				int maxResults = a.Int( "max_results", 200 );
@@ -365,7 +377,9 @@ public static partial class PdmAutomationCommands
 							PropertyValue: singleProp?.Value,
 							PropertyOperator: singleProp is not null ? singleProp.Comparer.ToOdoo() : "ilike",
 							IncludeDeleted: deleted,
-							Limit: maxResults ),
+							Limit: maxResults,
+							PresentLocally: presentLocally,
+							AllVersions: allVersions ),
 						token ).ConfigureAwait( false ) );
 					return (object)results.Items.Select( static item => new
 					{
@@ -377,7 +391,8 @@ public static partial class PdmAutomationCommands
 				}
 
 				EntrySearchQuery query = new(
-					fileName, comparer, checkedOutToMe, deleted, localOnly, maxResults, propFilters );
+					fileName, comparer, checkedOutToMe, deleted, localOnly, maxResults, propFilters,
+					AllVersions: allVersions, PresentLocally: presentLocally );
 				Result<List<SearchRow>> rows = await services.Search.SearchWithStatusAsync( query, token ).ConfigureAwait( false );
 				if( !rows.Ok )
 					throw AutomationException.ServerError( rows.Error );
@@ -664,6 +679,7 @@ public static partial class PdmAutomationCommands
 			[ "path" ] = path,
 			[ "directoryId" ] = node.Id,
 			[ "existsLocally" ] = existsLocally,
+			[ "isDeleted" ] = node.IsDeleted,
 			[ "childCount" ] = node.Children.Count,
 		};
 		if( depth > 0 && node.Children.Count > 0 )

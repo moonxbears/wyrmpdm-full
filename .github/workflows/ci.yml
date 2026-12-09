@@ -86,7 +86,7 @@ jobs:
           echo "Published asset counts: Fonts=$font_count, Icons=$icon_count, StatusIcons=$status_count"
           test "$font_count" -eq 16
           test "$icon_count" -eq 224
-          test "$status_count" -eq 10
+          test "$status_count" -eq 9
 
       - uses: actions/upload-artifact@v4
         if: always()

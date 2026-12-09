@@ -52,7 +52,8 @@ public sealed class PdmWorkflowGrpcService(
 	{
 		Core.Contracts.PlanUnCheckoutRequest dtoReq = new(
 			EntryIds: [ .. request.EntryIds ],
-			IncludeDependencies: request.HasIncludeDependencies ? request.IncludeDependencies : true );
+			IncludeDependencies: request.HasIncludeDependencies ? request.IncludeDependencies : true,
+			ForceOtherMachine: request.ForceOtherMachine );
 
 		PdmResult<UnCheckoutPlanDto> result = await _workflow.PlanUnCheckoutAsync( dtoReq, context.CancellationToken ).ConfigureAwait( false );
 		return ProtoMappers.ToProto( GrpcErrorMapper.UnwrapOrThrow( result ) );
@@ -74,7 +75,7 @@ public sealed class PdmWorkflowGrpcService(
 	public override async Task<DeletePlan> PlanLogicalDelete( ProtoV1.PlanLogicalDeleteRequest request, ServerCallContext context )
 	{
 		PdmResult<DeletePlanDto> result = await _workflow.PlanLogicalDeleteAsync(
-			new Core.Contracts.PlanLogicalDeleteRequest( [ .. request.EntryIds ] ),
+			new Core.Contracts.PlanLogicalDeleteRequest( [ .. request.EntryIds ], request.DeleteUnmodifiedLocalFiles ),
 			context.CancellationToken ).ConfigureAwait( false );
 		return ProtoMappers.ToProto( GrpcErrorMapper.UnwrapOrThrow( result ) );
 	}
@@ -84,7 +85,8 @@ public sealed class PdmWorkflowGrpcService(
 		Core.Contracts.PlanRestoreRequest dtoReq = new(
 			EntryIds: request.EntryIds.Count > 0 ? [ .. request.EntryIds ] : null,
 			DirectoryId: request.HasDirectoryId ? request.DirectoryId : null,
-			Recursive: request.Recursive );
+			Recursive: request.Recursive,
+			DirectoryIds: request.DirectoryIds.Count > 0 ? [ .. request.DirectoryIds ] : null );
 
 		PdmResult<RestorePlanDto> result = await _workflow.PlanRestoreDeletedAsync( dtoReq, context.CancellationToken ).ConfigureAwait( false );
 		return ProtoMappers.ToProto( GrpcErrorMapper.UnwrapOrThrow( result ) );
@@ -171,7 +173,8 @@ public sealed class PdmWorkflowGrpcService(
 			EntryIds: [ .. request.EntryIds ],
 			IncludeDependencies: request.HasIncludeDependencies ? request.IncludeDependencies : true,
 			RevertLocalChanges: request.RevertLocalChanges,
-			ExpectedPlanDigest: digest );
+			ExpectedPlanDigest: digest,
+			ForceOtherMachine: request.ForceOtherMachine );
 
 		EnsureCommandAllowed( PdmPolicyCommandGuard.Validate( PdmPolicyInterceptor.GetEffectivePolicy( context, _session ), cmd ) );
 
@@ -218,7 +221,10 @@ public sealed class PdmWorkflowGrpcService(
 
 		ExecuteLogicalDeleteCommand cmd = new(
 			EntryIds: [ .. request.EntryIds ],
-			ExpectedPlanDigest: digest );
+			ExpectedPlanDigest: digest,
+			DeleteUnmodifiedLocalFiles: request.DeleteUnmodifiedLocalFiles );
+
+		EnsureCommandAllowed( PdmPolicyCommandGuard.Validate( PdmPolicyInterceptor.GetEffectivePolicy( context, _session ), cmd ) );
 
 		return StreamOperationAsync(
 			( progress, ct ) => _workflow.ExecuteLogicalDeleteAsync( cmd, progress, ct ),
@@ -240,7 +246,8 @@ public sealed class PdmWorkflowGrpcService(
 			EntryIds: request.EntryIds.Count > 0 ? [ .. request.EntryIds ] : null,
 			DirectoryId: request.HasDirectoryId ? request.DirectoryId : null,
 			Recursive: request.Recursive,
-			ExpectedPlanDigest: digest );
+			ExpectedPlanDigest: digest,
+			DirectoryIds: request.DirectoryIds.Count > 0 ? [ .. request.DirectoryIds ] : null );
 
 		return StreamOperationAsync(
 			( progress, ct ) => _workflow.ExecuteRestoreDeletedAsync( cmd, progress, ct ),

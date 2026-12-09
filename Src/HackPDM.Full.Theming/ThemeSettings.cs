@@ -19,7 +19,7 @@ public enum AppThemeMode
 
 /// <summary>
 /// The saved theme: the base mode plus per-color overrides for each base theme. Stored in
-/// AppConfig.json under "Theme" and applied at startup.
+/// settings.json under "Theme" and applied at startup.
 /// </summary>
 public sealed class ThemeSettings
 {

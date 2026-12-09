@@ -37,22 +37,22 @@ Completing **P0 + P1** plus the **3 pulled-in P2 parity items** brings all 11 `"
 
 ### P0 — High-Impact Bugs, Data/Workflow Safety & Broken Expectations (8 Items)
 
-- [ ] **P0-1: Single-File Restore, Reachable Deleted Directories & `hp.directory` Cascade Symmetry** *(Repos: `wyrmpdm-lite`, `wyrmpdm-odoo`)*
+- [x] **P0-1: Single-File Restore, Reachable Deleted Directories & `hp.directory` Cascade Symmetry** *(Repos: `wyrmpdm-lite`, `wyrmpdm-odoo`)*
   - **Scope:** `ActionRules.cs`, `HackFileManagerViewModel.Commands.cs`, `HackFileManagerView.xaml`, `QueryTree.cs`, `OpDelete.cs`, `addons/hackpdm/models/hp_directory.py`, `addons/hackpdm/security/ir.model.access.csv`.
   - **Root Cause:** `EntryContextFlyout` has no single-file Restore (`RestoreSelectedCommand` absent); `QueryTree.LoadAsync` hardcodes `getSubdirectoriesAsync(false)` ignoring `ShowInactive` (leaving deleted folders invisible or `DirectoryId == 0`); `hp_directory.write` cascades `deleted=True` downward without restoring subdirectories on `deleted=False`; `group_pdm_user` lacks write ACL on `hp.directory`.
   - **Design:** Add `CanRestoreSelected` + `RestoreSelectedCommand` + `"Restore"` flyout item for `Dt` rows; pass `ShowInactive` into `QueryTree.LoadAsync` and trigger `FileManagerRefresh.All` on toggle; add `hp.directory.restore(recursive=True)` RPC on Odoo validating non-deleted ancestors and cascading `deleted=False` safely.
 
-- [ ] **P0-2: Dependency-Aware CAD Open (`Ro`/`Nv`/`LatestRemote` & `OpenHistoryFromTempAsync`)** *(Repo: `wyrmpdm-lite`)*
+- [x] **P0-2: Dependency-Aware CAD Open (`Ro`/`Nv`/`LatestRemote` & `OpenHistoryFromTempAsync`)** *(Repo: `wyrmpdm-lite`)*
   - **Scope:** `EntryFileService.cs` (`OpenEntriesAsync`, `OpenLatestRemoteAsync`, `DownloadVersionAsync`, `TempDirectoryFor`), `OdooDependencyQueries.cs`, `HackFileManagerViewModel.Commands.cs` (`RunHistoryActionAsync`).
   - **Root Cause:** Remote/temp CAD opens download only the single root file flat into `TemporaryPath` without resolving child components or preserving relative vault subfolders, breaking SolidWorks assembly/drawing references.
   - **Design:** When opening SolidWorks documents (`.sldprt`/`.sldasm`/`.slddrw`), resolve transitive dependencies via `OdooDependencyQueries` (or `PlanVersionDownloadAsync`), download all dependency versions into a shared versioned temp root preserving vault relative subpaths (`TempDirectoryFor`), and launch `ShellLauncher.OpenFile` on the root file.
 
-- [ ] **P0-3: Enforce `ExpectedPlanDigest` Across All 9 `Execute*` Methods & Wire Ignored DTO Options** *(Repos: `wyrmpdm-lite` first, then `wyrmpdm-full` `WyrmPdmClient`)*
+- [x] **P0-3: Enforce `ExpectedPlanDigest` Across All 9 `Execute*` Methods & Wire Ignored DTO Options** *(Repos: `wyrmpdm-lite` first, then `wyrmpdm-full` `WyrmPdmClient`)*
   - **Scope:** `PdmDtos.cs`, `PdmWorkflowService.cs`, `OpDownload.cs`, `OpCommit.cs`, `CheckoutDecisionFlow.cs`, `Src/Adapters/HackPDM.Adapters.Api/` (`WyrmPdmClient.cs`, `PolicyGuardedWorkflowService.cs`).
   - **Root Cause:** Only `ExecuteGetLatestAsync` and `ExecutePermanentDeleteAsync` validate `ExpectedPlanDigest`; the remaining 7 mutating `Execute*` commands ignore it. `ExecuteGetLatestCommand.OverwriteLocalModified`, `ExecuteCommitCommand.DirectoryId`/`Recursive`/`Comment`, and `ExecuteDownloadVersionsCommand.ConflictResolution` (`WorkingFolder` mode) are also silently ignored.
   - **Design:** Centralize `ExpectedPlanDigest` verification in a shared `VerifyPlanDigestAsync` helper across all 9 `Execute*` methods; wire `OverwriteLocalModified` (with explicit confirmation), `DirectoryId`/`Recursive`/`Comment`, and `WorkingFolder` `ConflictResolution` end-to-end (or reject unsupported combinations explicitly with `PdmErrorCode.InvalidInput`) before locking `WyrmPdmClient` contracts.
 
-- [ ] **P0-4: Fix CI/CD Workflows & Installer Paths While Preserving Per-Edition Repos** *(Repos: `wyrmpdm-full`, `wyrmpdm-lite`, `wyrmpdm-odoo`)*
+- [x] **P0-4: Fix CI/CD Workflows & Installer Paths While Preserving Per-Edition Repos** *(Repos: `wyrmpdm-full`, `wyrmpdm-lite`, `wyrmpdm-odoo`)*
   - **Scope:** `.github/workflows/` (`windows-release.yml`, `desktop-release.yml`, `odoo-integration.yml`, `rollout-update.yml`), `installer/HackPDM.iss`, `Src/HackPDM.Full/HackPDM.Full.csproj`, `Src/HackPDM.Lite/HackPDM.Lite.csproj`, `ClientUpdate.cs`, `wyrmpdm-odoo/deploy/publish_client_release.py`.
   - **Root Cause:** Legacy monorepo paths (`Src/HackPDM/HackPDM.csproj`, `..\Src\HackPDM\Assets\hackpdm-icon.ico`) in workflows/installers break builds/packaging; `ClientUpdate` falls back to `"lite"` when assembly edition metadata is absent.
   - **Design:** Keep per-edition `HackPdmGitHubRepo` (`moonxbears/wyrmpdm-full` and `moonxbears/wyrmpdm-lite`); verify and update all workflow/installer paths per repo; align `publish_client_release.py` and release docs per edition; add `ClientUpdateTests.cs` coverage for `HackPdmEdition` assembly attributes.
@@ -63,17 +63,17 @@ Completing **P0 + P1** plus the **3 pulled-in P2 parity items** brings all 11 `"
   - **Design:** Decide whether to restore safe read-only `odoo.models`/`odoo.search_read` commands or update `tests/e2e/` and automation docs to match the 20-category surface (`dirs.*`, `entries.*`, `pdm.*`, `session.lookups`); enforce `Destructive` or a safe key allowlist on `settings.set` consistently across `AutomationBridge` and `PdmPolicyCommandGuard`.
   - **Status:** Marked `settings.set` with `AutomationHints.Destructive`, gated `pdm.undo_checkout` (`revert_local_changes: true`) on `AllowDestructive`, added adapter regression tests (`b0b8beb`), restored KitBot E2E fixtures, and updated retired `odoo.*` E2E tests to the 20-category surface (`d76b451`). Automation documentation reconciliation remains tracked under `P1-16`.
 
-- [ ] **P0-6: Fix Missing `hp_entry._search_latest_release` & Concurrent `_link_or_copy` Filestore Race** *(Repo: `wyrmpdm-odoo`)*
+- [x] **P0-6: Fix Missing `hp_entry._search_latest_release` & Concurrent `_link_or_copy` Filestore Race** *(Repo: `wyrmpdm-odoo`)*
   - **Scope:** `addons/hackpdm/models/hp_entry.py`, `hp_upload.py`, `hp_version.py`.
   - **Root Cause:** `hp.entry.latest_release_id` specifies `search="_search_latest_release"` which is undefined (`AttributeError`); `hp_upload._link_or_copy` catches `OSError` including `FileExistsError` and falls back to `shutil.copyfile`, overwriting a live content-addressed filestore file in place during concurrent identical-SHA-1 commits; `hp_version.read_contents` leaks raw `FileNotFoundError`.
   - **Design:** Implement `_search_latest_release` (or remove `search=` if unsupported) on `hp.entry`; catch `FileExistsError` explicitly in `_link_or_copy` to verify/treat as already deduplicated (using atomic temp+rename only if copying); catch `FileNotFoundError` in `read_contents` to raise a clean `UserError`.
 
-- [ ] **P0-7: Fix Uncaught `strictLatest` Conflict-Check RPC Error & `OpDownloadResume` Bugs** *(Repo: `wyrmpdm-lite`)*
+- [x] **P0-7: Fix Uncaught `strictLatest` Conflict-Check RPC Error & `OpDownloadResume` Bugs** *(Repo: `wyrmpdm-lite`)*
   - **Scope:** `VersionFileService.cs`, `OpDownload.cs`, `PdmWorkflowService.cs` (`ExecuteResumeDownloadAsync`, `ResumeDownloadAsync`), `HackFileManagerViewModel.Commands.cs`.
   - **Root Cause:** `FilterVersionsForDownloadAsync` skips `catch` when `strictLatest == true` while `OpDownload.RunLatestAsync` calls it outside `try`; `ExecuteResumeDownloadAsync` routes `DownloadResumeKind.DownloadVersions` to `RunLatestAsync`; `RunLatestAsync` ignores `PendingEntryIds`; `DownloadAllAsync` puts intentionally skipped `LocalModified` IDs into `failed` (corrupting `download-resume.json`); resuming `GetLatest` pulls stale `RemainingVersionIds`.
   - **Design:** Handle RPC errors gracefully inside `RunLatestAsync`/`FilterVersionsForDownloadAsync`; unify `ExecuteResumeDownloadAsync`/`ResumeDownloadAsync` dispatch by `OperationKind`; honor `PendingEntryIds` on resume; re-resolve `latest_version_id` on `GetLatest` resume; separate `Skipped` (`LocalModified`) from `Failed` in `DownloadAllAsync` and `DownloadCheckpointTracker.SaveFailedOnly`.
 
-- [ ] **P0-8: Return Real Per-Item Failure Counts & Add `ReleaseCheckoutsAsync` Fallback** *(Repo: `wyrmpdm-lite`)*
+- [x] **P0-8: Return Real Per-Item Failure Counts & Add `ReleaseCheckoutsAsync` Fallback** *(Repo: `wyrmpdm-lite`)*
   - **Scope:** `PdmWorkflowService.cs`, `OpCheckout.cs`, `VersionFileService.cs` (`ReleaseCheckoutsAsync`, `HandlePostUnCheckoutLocalFileAsync`).
   - **Root Cause:** Six `Execute*` methods mask failures with hardcoded `0`s or ignored `bool` returns; `ReleaseCheckoutsAsync` lacks per-entry fallback on 500-item batches and releases the server checkout before reverting local files (over-reporting `RevertedFileCount = ReleasedCount` when download fails).
   - **Design:** Return structured per-item outcome counts and `PdmItemError` lists from `OpCheckout`, `OpDownload`, `OpCommit`, `OpDelete`, and `VersionFileService`; add per-entry fallback to `ReleaseCheckoutsAsync`; track reverted files accurately (revert before releasing or surface partial state explicitly).
@@ -82,42 +82,42 @@ Completing **P0 + P1** plus the **3 pulled-in P2 parity items** brings all 11 `"
 
 ### P1 — Contract Consistency, Parity & Architecture Alignment (16 Items)
 
-- [ ] **P1-1: `OdooLookupCache` Live Refresh & Preserve `RegEx` in `FileTypeManager`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
+- [x] **P1-1: `OdooLookupCache` Live Refresh & Preserve `RegEx` in `FileTypeManager`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
   - Add `OdooDefaults.RefreshLookupsAsync(CancellationToken)` to atomically swap `OdooDefaults.Instance.Lookups` (including `hp.settings`), invoke it from `PdmReadClient.GetLookupTablesAsync(ForceReload: true)` and `F5` refresh, and preserve `TypeRegex` on `FileTypeDto` / `OdooFileTypeRules.BuildRows` in `wyrmpdm-full/Src/HackPDM.Full/Settings/OdooFileTypeManagerViewModel.cs`.
-- [ ] **P1-2: Guard `SwReferenceResolver` Tier-4 Cross-Folder Matching & Stale `_byName`** *(Repo: `wyrmpdm-lite`)*
+- [x] **P1-2: Guard `SwReferenceResolver` Tier-4 Cross-Folder Matching & Stale `_byName`** *(Repo: `wyrmpdm-lite`)*
   - Tag references with `ResolutionTier` and require `SharedParentFolders >= 1` (or explicit confirmation / `AmbiguousReference` failure) before persisting a Tier-4 match in `OpCommitStaging`; invalidate `_byName` between operations or after local file writes.
-- [ ] **P1-3: Fix `restrict_properties = false` Stripped `prop_name` & `HpVersionProperty` Precision** *(Repos: `wyrmpdm-odoo`, `wyrmpdm-lite`)*
+- [x] **P1-3: Fix `restrict_properties = false` Stripped `prop_name` & `HpVersionProperty` Precision** *(Repos: `wyrmpdm-odoo`, `wyrmpdm-lite`)*
   - Auto-find-or-create `hp.property` inside `hp_pdm_commit` when `restrict_properties` is `False` (instead of `_own_fields_only` dropping `prop_name`), validate value vs. `hp.property.prop_type`, and upgrade `HpVersionProperty.number_value` from `float?` to `double?`.
-- [ ] **P1-4: Fix Search Operators, `search.entries`, `LocalOnly` Filters & `_search_latest_version`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-full` [done], `wyrmpdm-odoo`)*
+- [x] **P1-4: Fix Search Operators, `search.entries`, `LocalOnly` Filters & `_search_latest_version`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`, `wyrmpdm-odoo`)*
   - Filter `SearchOdooViewModel` operators per field type (drop `ChildOf`/`ParentOf`, split lists for `In`/`NotIn`, fix `Unset` duplicate `"="` / empty handling); ~~fix `search.entries` in `PdmAutomationCommands.Vault.cs` to use `OperatorNames.ToOdoo(singleProp.Comparer)`~~ *(done in `b0b8beb`)*; apply `EntryStatusResolver.IsFilteredName` (`~` rules), `deleted=false`, and `PdmOperationLock` in `LocalOnly`; replace unbounded `limit: null` + full `hp_version` scan in `_search_latest_version` with a stored/indexed `latest_version_id` or `JOIN` subquery.
-- [ ] **P1-5: Release Immutability Protections & Client `RelDate` / Review UI** *(Repos: `wyrmpdm-odoo`, `wyrmpdm-lite`)*
-  - Block `permanent_delete`, `hp.version.unlink`, `preview_image` edits, and non-admin soft-delete/rename/move on released versions/entries; switch `hp_release.release_version_id` to `ondelete="restrict"`; populate `HistoryRow.RelDate` in `QueryEntryDetails.cs`; decide on client release/review UI scope.
-- [ ] **P1-6: Fix `ProfileStore.Apply` Credential Bleed, Fail-Closed Keyring Fallback & `BuildUrl`** *(Repo: `wyrmpdm-lite`)*
+- [x] **P1-5: Release Immutability Protections & Client `RelDate` / Review UI** *(Repos: `wyrmpdm-odoo`, `wyrmpdm-lite`)*
+  - Block `permanent_delete`, `hp.version.unlink`, `preview_image` edits, and non-admin soft-delete/rename/move on released versions/entries; switch `hp_release.release_version_id` to `ondelete="restrict"`; populate `HistoryRow.RelDate` in `QueryEntryDetails.cs`. *(Implemented scope: `HistoryRow.RelDate` populated; release/review management remains in Odoo Web.)*
+- [x] **P1-6: Fix `ProfileStore.Apply` Credential Bleed, Fail-Closed Keyring Fallback & `BuildUrl`** *(Repo: `wyrmpdm-lite`)*
   - Clear `OdooPass` in `ProfileStore.Apply` when JSON omits `Password` and validate `PWAPathAbsolute` via `HackSettingsRules`; remove static-key `credentials.dat` fallback in `CrossPlatformCredentialManager` and fail closed to in-memory session-only passwords with a visible UI warning when the OS keyring is locked/unavailable (`#9: Option A`); apply `port` and `useHttps` in `OdooEndpoint.BuildUrl` even when `://` is present.
-- [ ] **P1-7: Align `If` Status, Admin `restrict_types` Bypass & Multi-Part `type_regex`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-odoo`)*
+- [x] **P1-7: Align `If` Status, Admin `restrict_types` Bypass & Multi-Part `type_regex`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-odoo`)*
   - Emit `FileStatus.If` whenever `ignored` is true in `EntryStatusResolver.ResolveLocal`; honor server admin bypass of `restrict_types` in `OpCommit` / `OpCommitStaging`; evaluate `hp_type.type_regex` on both client (`ExtToType`) and server (`hp_entry._check_restricted_type`) so multi-part extensions (e.g., `.prt.25`) work consistently.
-- [ ] **P1-8: Unify Historical Version Temp Paths & Safe Temp-to-Vault Move** *(Repo: `wyrmpdm-lite`)*
-  - Standardize temporary version downloads across `PdmWorkflowService` and `EntryFileService` onto `{TemporaryPath}/versions/{versionId}/{relativeVaultSubpath}/{name}`; change `EntryFileService.ExecuteMoveAsync` to copy + conflict-check (`HasConflictingLocalCopy`) instead of destructive `File.Move(..., overwrite: true)`. *(Parity note: Legacy allowed arbitrary `SaveFileDialog`/`FolderBrowserDialog` export; add `"Export Copy To..."` only if needed.)*
-- [ ] **P1-9: Fix `FullTypographyService.Attach` Empty-Frame Race (`TryCreateWindowAndPageAsync`)** *(Repo: `wyrmpdm-lite`)*
+- [x] **P1-8: Unify Historical Version Temp Paths & Safe Temp-to-Vault Move** *(Repo: `wyrmpdm-lite`)*
+  - Standardize temporary version downloads across `PdmWorkflowService` and `EntryFileService` onto `{TemporaryPath}/versions/{versionId}/{relativeVaultSubpath}/{name}`; change `EntryFileService.ExecuteMoveAsync` to copy + conflict-check (`HasConflictingLocalCopy`) instead of destructive `File.Move(..., overwrite: true)`. *(Implemented scope: unified temp path + safe temp-to-vault move; `"Export Copy To..."` omitted.)*
+- [x] **P1-9: Fix `FullTypographyService.Attach` Empty-Frame Race (`TryCreateWindowAndPageAsync`)** *(Repo: `wyrmpdm-lite`)*
   - Run `ApplyToElement(page)` immediately after `frame.Content = page` in `WindowHelper.TryCreateWindowAndPageAsync` (or hook `Frame.Navigated`) so secondary windows like `OdooFileTypeManagerView` receive initial typography scaling.
-- [ ] **P1-10: Sync Skia Grouped List Headers, Order & Widths (`GroupedSortHeaderGrid`)** *(Repo: `wyrmpdm-lite`)*
+- [x] **P1-10: Sync Skia Grouped List Headers, Order & Widths (`GroupedSortHeaderGrid`)** *(Repo: `wyrmpdm-lite`)*
   - Drive `GroupedSortHeaderGrid` headers, `col.Order`, and `GroupedEntryColumnWidths` dynamically from `ColumnsSettings.Columns` inside `ApplyColumnSettings` so Skia grouped views match Windows `TableView.GroupDescriptions` and flat `OdooEntryList`.
-- [ ] **P1-11: Track Monotonic Cumulative Counters in `StatusDialogView`** *(Repo: `wyrmpdm-lite`)*
+- [x] **P1-11: Track Monotonic Cumulative Counters in `StatusDialogView`** *(Repo: `wyrmpdm-lite`)*
   - Track cumulative severity counters in `TransferProgressModel` / `StatusDialogViewModel` (showing `displayed of total` in `ShowHoverPopup`) instead of deriving totals from `ObservableRingBuffer.Count` capped at `HistoryLength`.
-- [ ] **P1-12: Register `CodePagesEncodingProvider.Instance` & Normalize OLE Dates** *(Repo: `wyrmpdm-lite`)*
+- [x] **P1-12: Register `CodePagesEncodingProvider.Instance` & Normalize OLE Dates** *(Repo: `wyrmpdm-lite`)*
   - Register `CodePagesEncodingProvider.Instance` once so codepage `1252` does not fall back to `Latin1`; normalize `FromOADate`/`FromFileTimeUtc` `DateTimeKind` and log dropped invalid dates.
-- [ ] **P1-13: Stage `hp.directory` Creations Atomically & Wire `Comment` / `FOR UPDATE`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-odoo`)*
+- [x] **P1-13: Stage `hp.directory` Creations Atomically & Wire `Comment` / `FOR UPDATE`** *(Repos: `wyrmpdm-lite`, `wyrmpdm-odoo`)*
   - Stage new `hp.directory` rows in `hp.record.staged` instead of eager `PreResolveDirectoriesAsync` RPCs; lock `hp.pdm.commit` with `FOR UPDATE` at start of `start_commit`; forward `ExecuteCommitCommand.Comment` to `HpPDMCommit.name`.
 - [x] **P1-14: Close Out the 12 Mixed-Tradeoff Decisions** *(Decisions locked — see Section 4 Worksheet; implementation tracked across Order 1 & Order 2 repos)*
-- [ ] **P1-15: `hp.directory` Cycle Constraint, `hp_pdm_commit` Deleted-Parent Guard & `hp.admin.only` Parity** *(Repo: `wyrmpdm-odoo`)*
+- [x] **P1-15: `hp.directory` Cycle Constraint, `hp_pdm_commit` Deleted-Parent Guard & `hp.admin.only` Parity** *(Repo: `wyrmpdm-odoo`)*
   - Add `@api.constrains("parent_id")` `_check_recursion()` and `seen` cycle guard on `hp.directory`; add `_has_deleted_directory()` in `hp_pdm_commit._resolve_dependency_entry`; validate `type_id.file_ext` matches `name` in `_check_restricted_type`; require `attachment_id` or `file_contents` in `hp.version.create`; inherit `hp.admin.only` on `hp.settings` and `hp.entry.name.filter`.
-- [ ] **P1-16: Per-Repo Documentation Reconciliation & Dead Code Cleanup** *(All 3 repos)*
+- [x] **P1-16: Per-Repo Documentation Reconciliation & Dead Code Cleanup** *(All 3 repos)*
   - Reconcile docs (`README.md`, `docs/AUTOMATION.md`, `docs/RELEASING.md`, `ENGINEER_QUICKSTART`, `API`) in each split repo to reflect the `Lite`/`Full`/`Odoo`/`Adapters` topology, `HackAppHost`/`KernelModule`, `IPdmWorkflowService`, and `SwFileReader`; remove unused `FileStatus.Ds`, `OdooDefaults.SwApi`, and `PdmConstants.SwKeyName`.
 
 ### Pulled-In P2 Parity Items (Recommended Alongside P0/P1)
-- [ ] **P2-4 (Core Parity):** Fail staging when `swMeta.Error != null` unless explicitly overridden, and align `SkipBrokenDependencies` semantics with `OperationCatalog.cs` (omit broken links vs. skip broken parent assembly). *(Repo: `wyrmpdm-lite`)*
-- [ ] **P2-5 (Preview & Graph Parity):** Prefer `GetLocalPreviewImageAsync` for `Cm`/`Lm` files; extend non-CAD local fallback beyond `Lo`; gate `UploadPreviewImageCommand` upfront; cap `DependencyGraphView` `Depth` `NumberBox.Maximum="50"` and update `"0 means no limit."` / `FormatStatusText` to reflect server `MAX_DEPTH=50` / `MAX_NODES=2000`. *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
-- [ ] **P2-6 (Explorer Parity Subset):** Restore `Ctrl+O` (`OpenSelectedCommand`) in `HackFileManagerView_KeyDown` and wire `SortMemberPath` + sorting handlers (or set `CanSort: false`) in `EntryDetailTabs.cs`. *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-4 (Core Parity):** Fail staging when `swMeta.Error != null` unless explicitly overridden, and align `SkipBrokenDependencies` semantics with `OperationCatalog.cs` (omit broken links vs. skip broken parent assembly). *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-5 (Preview & Graph Parity):** Prefer `GetLocalPreviewImageAsync` for `Cm`/`Lm` files; extend non-CAD local fallback beyond `Lo`; gate `UploadPreviewImageCommand` upfront; cap `DependencyGraphView` `Depth` `NumberBox.Maximum="50"` and update `"0 means no limit."` / `FormatStatusText` to reflect server `MAX_DEPTH=50` / `MAX_NODES=2000`. *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
+- [x] **P2-6 (Explorer Parity Subset):** Restore `Ctrl+O` (`OpenSelectedCommand`) in `HackFileManagerView_KeyDown` and wire `SortMemberPath` + sorting handlers (or set `CanSort: false`) in `EntryDetailTabs.cs`. *(Repo: `wyrmpdm-lite`)*
 
 ---
 
@@ -218,11 +218,11 @@ Summary of the 12 areas where Legacy and WyrmPDM take valid opposing approaches,
 
 ## 5. Remaining P2 Polish & Production Hardening Backlog
 
-- [ ] **P2-1:** Fix `LocalFileWatcher.Suspend()` dropping `_batcher` events and racing `Flush()`. *(Repo: `wyrmpdm-lite`)*
-- [ ] **P2-2:** Replace `10,000`-entry `_checksumCache.Clear()` cliff with bounded eviction; fix `EntryRow.DirectoryId` (`Remote?.Id` bug); log `ConfigHeaderReader` fallbacks; evaluate streaming for large `SwStreamStore` assemblies. *(Repo: `wyrmpdm-lite`)*
-- [ ] **P2-3:** Add TTL recovery for `OdooTransport.ClosesConnections`; honor `max_concurrency = 1` in `OdooRpc.ChunkParallelism`; de-stack `ContentTransfer.DownloadAsync` `3x3` retries; update both byte and count EWMA axes in `TransferThrottle`. *(Repo: `wyrmpdm-lite`)*
-- [ ] **P2-6 (Theming/Chrome):** Replace hardcoded hex brushes & legacy `EColors` (`StatusBrushes`, `FolderIcon`, tree badges, `EntryTableView`, `NavIconTint`, `PaneSplitter`) with theme tokens + `HighContrastText`; guard `<MicaBackdrop />` with `MicaController.IsSupported()`; eliminate inline `FontSize` literals; fix stale `AppConfig.json` comment in `ThemeEditorViewModel.cs`. *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
-- [ ] **P2-7:** Log exceptions in `UiLockCoordinator.ApplyToWindow` (`HackLogger.Warn`); migrate `MacKeychainStore.cs` from deprecated `SecKeychain*` to `SecItem*` APIs. *(Repo: `wyrmpdm-lite`)*
-- [ ] **P2-8:** Log `TryAcquireCrossProcessMutex` fallback warnings; unify corrupt-backup naming between `JsonFileSettingsProvider` and `AppSettingsBackend`; expose explicit `Reload()`. *(Repo: `wyrmpdm-lite`)*
-- [ ] **P2-9:** Enforce `https://` or UNC `\\` in `ClientUpdate.DownloadInstallerAsync` and preserve prerelease ordering; log plugin load errors in `AutomationOptions.cs`; prefer public `button.Command` before `ButtonBase.OnClick` reflection in `UiInspector.Invoke`. *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
-- [ ] **P2-10 (Ops):** Quiesce Odoo commits / attachment GC during `deploy/backup.sh`, harden `ODOO_RC` + port `8072` config in `deploy/docker-compose.prod.yml`, and await `HackLogger.FlushAsync` on clean shutdown. *(Repos: `wyrmpdm-odoo`, `wyrmpdm-lite`)*
+- [x] **P2-1:** Fix `LocalFileWatcher.Suspend()` dropping `_batcher` events and racing `Flush()`. *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-2:** Replace `10,000`-entry `_checksumCache.Clear()` cliff with bounded eviction; fix `EntryRow.DirectoryId` (`Remote?.Id` bug); log `ConfigHeaderReader` fallbacks; evaluate streaming for large `SwStreamStore` assemblies. *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-3:** Add TTL recovery for `OdooTransport.ClosesConnections`; honor `max_concurrency = 1` in `OdooRpc.ChunkParallelism`; de-stack `ContentTransfer.DownloadAsync` `3x3` retries; update both byte and count EWMA axes in `TransferThrottle`. *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-6 (Theming/Chrome):** Replace hardcoded hex brushes & legacy `EColors` (`StatusBrushes`, `FolderIcon`, tree badges, `EntryTableView`, `NavIconTint`, `PaneSplitter`) with theme tokens + `HighContrastText`; guard `<MicaBackdrop />` with `MicaController.IsSupported()`; eliminate inline `FontSize` literals; fix stale `AppConfig.json` comment in `ThemeEditorViewModel.cs`. *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
+- [x] **P2-7:** Log exceptions in `UiLockCoordinator.ApplyToWindow` (`HackLogger.Warn`); migrate `MacKeychainStore.cs` from deprecated `SecKeychain*` to `SecItem*` APIs. *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-8:** Log `TryAcquireCrossProcessMutex` fallback warnings; unify corrupt-backup naming between `JsonFileSettingsProvider` and `AppSettingsBackend`; expose explicit `Reload()`. *(Repo: `wyrmpdm-lite`)*
+- [x] **P2-9:** Enforce `https://` or UNC `\\` in `ClientUpdate.DownloadInstallerAsync` and preserve prerelease ordering; log plugin load errors in `AutomationOptions.cs`; prefer public `button.Command` before `ButtonBase.OnClick` reflection in `UiInspector.Invoke`. *(Repos: `wyrmpdm-lite`, `wyrmpdm-full`)*
+- [x] **P2-10 (Ops):** Quiesce Odoo commits / attachment GC during `deploy/backup.sh`, harden `ODOO_RC` + port `8072` config in `deploy/docker-compose.prod.yml`, and await `HackLogger.FlushAsync` on clean shutdown. *(Repos: `wyrmpdm-odoo`, `wyrmpdm-lite`)*

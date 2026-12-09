@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
@@ -65,7 +64,8 @@ public sealed class AutomationBridgeServer : IAsyncDisposable
 		ObjectDisposedException.ThrowIf( Volatile.Read( ref _disposed ) != 0, this );
 		if( Interlocked.Exchange( ref _started, 1 ) != 0 )
 			return;
-		CleanStaleDiscoveryFiles( _discoveryDirectory );
+		AutomationOptions.EnsureDiscoveryDirectory( _discoveryDirectory );
+		AutomationOptions.CleanStaleDiscoveryFiles( _discoveryDirectory );
 		WriteDiscoveryFile();
 		_acceptLoop = Task.Run( () => AcceptLoopAsync( _shutdown.Token ) );
 		HackLogger.Info( "Automation", $"Automation bridge listening on pipe '{PipeName}' (discovery: {DiscoveryFile})" );
@@ -159,6 +159,7 @@ public sealed class AutomationBridgeServer : IAsyncDisposable
 				return;
 			try
 			{
+				AutomationOptions.EnsureDiscoveryDirectory( _discoveryDirectory );
 				bool isWin = OperatingSystem.IsWindows();
 				JsonObject info = new()
 				{
@@ -188,26 +189,6 @@ public sealed class AutomationBridgeServer : IAsyncDisposable
 			}
 		}
 	}
-
-	private static void CleanStaleDiscoveryFiles( string discoveryDirectory )
-		=> AutomationSafe.RunQuiet( () =>
-		{
-			if( !Directory.Exists( discoveryDirectory ) )
-				return;
-			foreach( string file in Directory.EnumerateFiles( discoveryDirectory, "bridge-*.json" ) )
-			{
-				string stem = Path.GetFileNameWithoutExtension( file )[ "bridge-".Length.. ];
-				if( int.TryParse( stem, out int pid ) && pid != Environment.ProcessId && !IsProcessAlive( pid ) )
-					AtomicFileStore.TryDelete( file );
-			}
-		} );
-
-	private static bool IsProcessAlive( int pid )
-		=> AutomationSafe.TryGet( () =>
-		{
-			using Process p = Process.GetProcessById( pid );
-			return !p.HasExited;
-		} );
 
 	private sealed class RpcErrorException( int code, string message ) : Exception( message )
 	{

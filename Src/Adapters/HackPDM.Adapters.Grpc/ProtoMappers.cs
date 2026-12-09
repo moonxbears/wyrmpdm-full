@@ -54,6 +54,7 @@ internal static class ProtoMappers
 			TempRootPath = dto.TempRootPath ?? string.Empty,
 			VersionMismatchMessage = dto.VersionMismatchMessage ?? string.Empty,
 			IsPdmAdmin = dto.IsPdmAdmin,
+			CredentialStoreDegraded = dto.CredentialStoreDegraded,
 		};
 		if( dto.NodeId is int nodeId )
 			reply.NodeId = nodeId;
@@ -70,6 +71,7 @@ internal static class ProtoMappers
 			Name = dto.Name ?? string.Empty,
 			CompleteName = dto.CompleteName ?? string.Empty,
 			EntryCount = dto.EntryCount,
+			IsDeleted = dto.IsDeleted,
 		};
 		if( dto.ParentId is int parentId )
 			node.ParentId = parentId;
@@ -94,6 +96,7 @@ internal static class ProtoMappers
 			Deleted = dto.Deleted,
 			LocalOnly = dto.LocalOnly,
 			CheckedOutToCurrentUser = dto.CheckedOutToCurrentUser,
+			CheckoutNodeName = dto.CheckoutNodeName ?? string.Empty,
 		};
 		if( dto.EntryId is int entryId )
 			item.EntryId = entryId;
@@ -109,6 +112,8 @@ internal static class ProtoMappers
 			item.LocalDateUnixMs = ToUnixMs( localDt );
 		if( dto.RemoteDate is DateTime remoteDt )
 			item.RemoteDateUnixMs = ToUnixMs( remoteDt );
+		if( dto.CheckoutNodeId is int checkoutNodeId )
+			item.CheckoutNodeId = checkoutNodeId;
 		return item;
 	}
 
@@ -286,6 +291,7 @@ internal static class ProtoMappers
 		{
 			RevertedFileCount = dto.RevertedFileCount,
 			KeptModifiedCount = dto.KeptModifiedCount,
+			FailedCount = dto.FailedCount,
 		};
 		msg.ReleasedEntryIds.AddRange( dto.ReleasedEntryIds );
 		if( dto.ItemErrors is not null )
@@ -372,8 +378,14 @@ internal static class ProtoMappers
 
 	public static RestoreOutcome ToProto( RestoreOutcomeDto dto )
 	{
-		RestoreOutcome msg = new() { FailedCount = dto.FailedCount };
+		RestoreOutcome msg = new()
+		{
+			FailedCount = dto.FailedCount,
+			RestoredDirectoryCount = dto.RestoredDirectoryCount,
+		};
 		msg.RestoredEntryIds.AddRange( dto.RestoredEntryIds );
+		if( dto.RestoredDirectoryIds is not null )
+			msg.RestoredDirectoryIds.AddRange( dto.RestoredDirectoryIds );
 		if( dto.ItemErrors is not null )
 		{
 			foreach( PdmItemError err in dto.ItemErrors )

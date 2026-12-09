@@ -27,7 +27,7 @@ public sealed class PdmQueryGrpcService( IPdmReadClient reads ) : PdmQueryServic
 	public override async Task<DirectoryTreeNode> GetDirectoryTree( DirectoryTreeRequest request, ServerCallContext context )
 	{
 		PdmResult<DirectoryTreeNodeDto> result = await _reads.GetDirectoryTreeAsync(
-			new DirectoryTreeQuery( request.IncludeEntryCounts ),
+			new DirectoryTreeQuery( request.IncludeEntryCounts, request.IncludeDeleted ),
 			progress: null,
 			ct: context.CancellationToken ).ConfigureAwait( false );
 		return ProtoMappers.ToProto( GrpcErrorMapper.UnwrapOrThrow( result ) );
@@ -64,7 +64,9 @@ public sealed class PdmQueryGrpcService( IPdmReadClient reads ) : PdmQueryServic
 			LatestOnly: request.HasLatestOnly ? request.LatestOnly : true,
 			IncludeDeleted: request.IncludeDeleted,
 			Limit: request.Limit > 0 ? request.Limit : 500,
-			Offset: Math.Max( 0, request.Offset ) );
+			Offset: Math.Max( 0, request.Offset ),
+			PresentLocally: request.PresentLocally,
+			AllVersions: request.AllVersions );
 
 		PdmResult<SearchResultsDto> result = await _reads.SearchEntriesAsync( query, context.CancellationToken ).ConfigureAwait( false );
 		return ProtoMappers.ToProto( GrpcErrorMapper.UnwrapOrThrow( result ) );

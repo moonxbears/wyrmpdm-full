@@ -8,6 +8,7 @@ using System.Windows.Input;
 
 using HackPDM.Core.Services;
 
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -38,49 +39,97 @@ internal sealed record UiQuery(
 
 internal static class UiInspector
 {
+	internal const int MaxAllowedDepth = 128;
+	internal const int MaxAllowedNodes = 20_000;
+	private const int PruneThreshold = 4096;
+	private const int MaxTrackedElements = 20_000;
+
 	internal static readonly string[] SupportedActions =
 		[ "invoke", "toggle", "set_text", "set_value", "select", "expand", "collapse", "focus", "scroll_into_view" ];
 
 	private static readonly ConditionalWeakTable<DependencyObject, string> Ids = new();
 	private static readonly Dictionary<string, WeakReference<DependencyObject>> ById = [];
+	private static readonly Queue<string> IdOrder = new();
 	private static readonly Lock IdGate = new();
 	private static readonly string[] LabelProperties = [ "Label", "Header", "PlaceholderText", "Title" ];
 	private static int _nextId;
 
 	public static string IdOf( DependencyObject element )
 	{
+		ArgumentNullException.ThrowIfNull( element );
 		lock( IdGate )
 		{
 			if( Ids.TryGetValue( element, out string? existing ) )
 				return existing;
+			if( ById.Count >= PruneThreshold )
+				PruneDeadIdsLocked();
+			while( ById.Count >= MaxTrackedElements && IdOrder.TryDequeue( out string? oldest ) )
+			{
+				if( ById.Remove( oldest, out WeakReference<DependencyObject>? weak )
+					&& weak.TryGetTarget( out DependencyObject? oldEl ) )
+				{
+					Ids.Remove( oldEl );
+				}
+			}
 			string id = $"e{++_nextId}";
 			Ids.Add( element, id );
 			ById[ id ] = new WeakReference<DependencyObject>( element );
-			if( ById.Count > 50_000 )
-			{
-				foreach( string dead in ById.Where( static kv => !kv.Value.TryGetTarget( out _ ) ).Select( static kv => kv.Key ).ToList() )
-					ById.Remove( dead );
-			}
+			IdOrder.Enqueue( id );
 			return id;
+		}
+	}
+
+	private static void PruneDeadIdsLocked()
+	{
+		List<string>? dead = null;
+		foreach( KeyValuePair<string, WeakReference<DependencyObject>> kv in ById )
+		{
+			if( !kv.Value.TryGetTarget( out _ ) )
+				( dead ??= [] ).Add( kv.Key );
+		}
+		if( dead is not null )
+		{
+			foreach( string key in dead )
+				ById.Remove( key );
+		}
+		if( IdOrder.Count > ById.Count * 2 + 64 )
+		{
+			int count = IdOrder.Count;
+			for( int i = 0; i < count; i++ )
+			{
+				string id = IdOrder.Dequeue();
+				if( ById.ContainsKey( id ) )
+					IdOrder.Enqueue( id );
+			}
 		}
 	}
 
 	public static FrameworkElement Resolve( string id )
 	{
+		if( string.IsNullOrWhiteSpace( id ) )
+			throw AutomationException.Invalid( "element id cannot be empty" );
 		lock( IdGate )
 		{
-			if( ById.TryGetValue( id, out WeakReference<DependencyObject>? weak )
-				&& weak.TryGetTarget( out DependencyObject? el )
-				&& el is FrameworkElement fe )
-				return fe;
+			if( ById.TryGetValue( id, out WeakReference<DependencyObject>? weak ) )
+			{
+				if( weak.TryGetTarget( out DependencyObject? el ) && el is FrameworkElement fe )
+					return fe;
+				ById.Remove( id );
+			}
 		}
 		throw AutomationException.NotFound( $"element '{id}' is gone or unknown; take a new ui.snapshot or use ui.find" );
 	}
 
 	public static IEnumerable<(int WindowId, Window Window, UIElement Root)> Roots( int? windowId )
-		=> AutomationWindows.Shared.All
-			.Where( w => ( windowId is null || windowId == w.Id ) && w.Window.Content is UIElement )
-			.Select( static w => (w.Id, w.Window, (UIElement)w.Window.Content!) );
+	{
+		foreach( (int id, Window window) in AutomationWindows.Shared.All )
+		{
+			if( windowId is not null && windowId != id )
+				continue;
+			if( AutomationSafe.TryGet( () => window.Content as UIElement ) is { } root )
+				yield return (id, window, root);
+		}
+	}
 
 	internal static IEnumerable<DependencyObject> ChildrenOf( DependencyObject parent )
 	{
@@ -95,19 +144,25 @@ internal static class UiInspector
 	internal static IEnumerable<FrameworkElement> Walk(
 		DependencyObject root,
 		Predicate<DependencyObject>? visit = null,
-		Func<DependencyObject, IEnumerable<DependencyObject>>? childrenOf = null )
+		Func<DependencyObject, IEnumerable<DependencyObject>>? childrenOf = null,
+		int maxDepth = MaxAllowedDepth )
 	{
-		Stack<DependencyObject> stack = new();
-		stack.Push( root );
+		int clampedDepth = Math.Clamp( maxDepth, 0, MaxAllowedDepth );
+		Stack<(DependencyObject Node, int Depth)> stack = new();
+		stack.Push( (root, 0) );
 		while( stack.Count > 0 )
 		{
-			DependencyObject current = stack.Pop();
+			(DependencyObject current, int depth) = stack.Pop();
+			if( depth > clampedDepth )
+				continue;
 			if( visit is not null && !visit( current ) )
 				continue;
 			if( current is FrameworkElement fe )
 				yield return fe;
+			if( depth >= clampedDepth )
+				continue;
 			foreach( DependencyObject child in ( childrenOf?.Invoke( current ) ?? ChildrenOf( current ) ).Reverse() )
-				stack.Push( child );
+				stack.Push( (child, depth + 1) );
 		}
 	}
 
@@ -131,23 +186,35 @@ internal static class UiInspector
 		return [ windowRoot, .. ( popups ?? [] ).Select( static p => p.Child ).OfType<UIElement>() ];
 	}
 
+	private static UiQuery Clamp( UiQuery q ) => q with
+	{
+		MaxDepth = Math.Clamp( q.MaxDepth, 0, MaxAllowedDepth ),
+		MaxNodes = Math.Clamp( q.MaxNodes, 1, MaxAllowedNodes ),
+	};
+
 	private static bool CanVisitNode( DependencyObject node, UiQuery q, int depth, int budget )
-		=> budget > 0 && depth <= q.MaxDepth && ( q.IncludeHidden || node is not UIElement { Visibility: not Visibility.Visible } );
+		=> budget > 0
+			&& depth <= q.MaxDepth
+			&& ( q.IncludeHidden || node is not UIElement ui || AutomationSafe.TryGet( () => ui.Visibility == Visibility.Visible ) );
 
 	private static bool IsCompositeControl( DependencyObject node )
 		=> node is TextBox or PasswordBox or ComboBox or ButtonBase or ToggleSwitch or NumberBox or Slider or AutoSuggestBox;
 
 	private static bool IsLandmark( FrameworkElement fe )
-		=> fe is Page || ( fe.Name is { Length: > 0 } && fe is Panel or Border or ContentControl or UserControl or ScrollViewer );
+		=> fe is Page || ( AutomationSafe.TryGet( () => fe.Name ) is { Length: > 0 } && fe is Panel or Border or ContentControl or UserControl or ScrollViewer );
 
 	private static bool ShouldIncludeInSnapshot( FrameworkElement fe, UiQuery q, IReadOnlyList<string> actions )
-		=> !q.InteractiveOnly || actions.Count > 0 || ( q.IncludeText && fe is TextBlock { Text.Length: > 0 } ) || IsLandmark( fe );
+		=> !q.InteractiveOnly
+			|| actions.Count > 0
+			|| ( q.IncludeText && fe is TextBlock tb && AutomationSafe.TryGet( () => tb.Text.Length > 0 ) )
+			|| IsLandmark( fe );
 
 	public static JsonObject Snapshot( UiQuery query, bool nested )
 	{
+		UiQuery clamped = Clamp( query );
 		JsonArray windows = [];
-		int budget = query.MaxNodes;
-		foreach( var (windowId, window, root, subtrees) in TargetWindows( query ) )
+		int budget = clamped.MaxNodes;
+		foreach( var (windowId, window, root, subtrees) in TargetWindows( clamped ) )
 		{
 			JsonObject win = DescribeWindow( windowId, window );
 			JsonArray list = [];
@@ -155,11 +222,11 @@ internal static class UiInspector
 			{
 				if( nested )
 				{
-					if( Nest( r, root, query, 0, ref budget ) is { } node )
+					if( Nest( r, root, clamped, 0, ref budget ) is { } node )
 						list.Add( node );
 				}
 				else
-					Flatten( r, root, query, 0, [], list, ref budget );
+					Flatten( r, root, clamped, 0, [], list, ref budget );
 			}
 			win[ nested ? "tree" : "elements" ] = list;
 			windows.Add( win );
@@ -169,18 +236,20 @@ internal static class UiInspector
 
 	public static List<FrameworkElement> Find( UiQuery query, int max = 50 )
 	{
-		Predicate<DependencyObject>? visit = query.IncludeHidden
+		UiQuery clamped = Clamp( query );
+		int clampedMax = Math.Clamp( max, 1, MaxAllowedNodes );
+		Predicate<DependencyObject>? visit = clamped.IncludeHidden
 			? null
-			: static n => n is not UIElement { Visibility: not Visibility.Visible };
+			: static n => n is not UIElement ui || AutomationSafe.TryGet( () => ui.Visibility == Visibility.Visible );
 		List<FrameworkElement> found = [];
-		foreach( var (_, _, _, subtrees) in TargetWindows( query ) )
+		foreach( var (_, _, _, subtrees) in TargetWindows( clamped ) )
 		{
-			foreach( FrameworkElement fe in subtrees.SelectMany( r => Walk( r, visit ) ) )
+			foreach( FrameworkElement fe in subtrees.SelectMany( r => Walk( r, visit, maxDepth: clamped.MaxDepth ) ) )
 			{
-				if( !Matches( fe, query ) )
+				if( !Matches( fe, clamped ) )
 					continue;
 				found.Add( fe );
-				if( found.Count >= max )
+				if( found.Count >= clampedMax )
 					return found;
 			}
 		}
@@ -188,9 +257,9 @@ internal static class UiInspector
 	}
 
 	private static bool Matches( FrameworkElement fe, UiQuery q )
-		=> ( q.Name is null || string.Equals( fe.Name, q.Name, StringComparison.OrdinalIgnoreCase ) )
+		=> ( q.Name is null || string.Equals( AutomationSafe.TryGet( () => fe.Name ), q.Name, StringComparison.OrdinalIgnoreCase ) )
 			&& ( q.AutomationId is null
-				|| string.Equals( AutomationProperties.GetAutomationId( fe ), q.AutomationId, StringComparison.OrdinalIgnoreCase ) )
+				|| string.Equals( AutomationSafe.TryGet( () => AutomationProperties.GetAutomationId( fe ) ), q.AutomationId, StringComparison.OrdinalIgnoreCase ) )
 			&& ( q.Type is null || TypeMatches( fe.GetType(), q.Type ) )
 			&& ( q.Text is null
 				|| ( LabelOf( fe )?.Contains( q.Text, StringComparison.OrdinalIgnoreCase ) ?? false )
@@ -233,7 +302,7 @@ internal static class UiInspector
 				output.Add( json );
 				budget--;
 			}
-			if( IsLandmark( fe ) && fe.Name is { Length: > 0 } landmark )
+			if( IsLandmark( fe ) && AutomationSafe.TryGet( () => fe.Name ) is { Length: > 0 } landmark )
 			{
 				path.Add( landmark );
 				pushed = true;
@@ -298,37 +367,38 @@ internal static class UiInspector
 
 	private static string? DescribeWindowContent( Window window )
 	{
-		if( window.Content is Frame outer )
-			return outer.Content?.GetType().Name ?? outer.GetType().Name;
-		if( window.Content is FrameworkElement fe && fe.FindName( "NavFrame" ) is Frame nav )
-			return nav.Content?.GetType().Name ?? fe.GetType().Name;
-		return window.Content?.GetType().Name;
+		object? content = AutomationSafe.TryGet( () => window.Content );
+		if( content is Frame outer )
+			return AutomationSafe.TryGet( () => outer.Content?.GetType().Name ) ?? outer.GetType().Name;
+		if( content is FrameworkElement fe && AutomationSafe.TryGet( () => fe.FindName( "NavFrame" ) ) is Frame nav )
+			return AutomationSafe.TryGet( () => nav.Content?.GetType().Name ) ?? fe.GetType().Name;
+		return content?.GetType().Name;
 	}
 
 	public static JsonObject Describe( FrameworkElement fe, UIElement? windowRoot = null, IReadOnlyList<string>? actions = null )
 	{
 		actions ??= ActionsOf( fe );
 		JsonObject json = new() { [ "id" ] = IdOf( fe ), [ "type" ] = fe.GetType().Name };
-		SetIfNotEmpty( json, "name", fe.Name );
-		SetIfNotEmpty( json, "automationId", AutomationProperties.GetAutomationId( fe ) );
+		SetIfNotEmpty( json, "name", AutomationSafe.TryGet( () => fe.Name ) );
+		SetIfNotEmpty( json, "automationId", AutomationSafe.TryGet( () => AutomationProperties.GetAutomationId( fe ) ) );
 		SetIfNotEmpty( json, "label", LabelOf( fe ), maxLength: 300 );
 		if( TextOf( fe ) is { } text )
 			json[ "value" ] = Truncate( text, 2000 );
 		if( fe is ToggleButton tb )
-			json[ "checked" ] = tb.IsChecked;
+			json[ "checked" ] = AutomationSafe.TryGet( () => tb.IsChecked );
 		if( fe is ToggleSwitch ts )
-			json[ "isOn" ] = ts.IsOn;
+			json[ "isOn" ] = AutomationSafe.TryGet( () => ts.IsOn );
 		if( fe is Selector selector )
 		{
-			json[ "selectedIndex" ] = selector.SelectedIndex;
+			json[ "selectedIndex" ] = AutomationSafe.TryGet( () => selector.SelectedIndex );
 			json[ "itemCount" ] = AutomationSafe.TryGet( () => selector.Items.Count );
 		}
 		if( fe is ListViewBase lv )
 			json[ "selectedCount" ] = AutomationSafe.TryGet( () => lv.SelectedItems.Count );
 		if( fe is Expander ex )
-			json[ "expanded" ] = ex.IsExpanded;
+			json[ "expanded" ] = AutomationSafe.TryGet( () => ex.IsExpanded );
 		if( fe is Control control )
-			json[ "enabled" ] = control.IsEnabled;
+			json[ "enabled" ] = AutomationSafe.TryGet( () => control.IsEnabled );
 		if( actions.Count > 0 )
 			json[ "actions" ] = AutomationValueSerializer.ToValueArray( actions );
 		if( windowRoot is not null && BoundsOf( fe, windowRoot ) is { } r )
@@ -346,18 +416,22 @@ internal static class UiInspector
 
 	public static JsonObject DescribeWithAncestors( FrameworkElement fe )
 	{
-		JsonObject json = Describe( fe, fe.XamlRoot?.Content );
-		json[ "dataContext" ] = fe.DataContext?.GetType().Name;
-		json[ "dataItem" ] = fe.DataContext is RowData row
+		JsonObject json = Describe( fe, AutomationSafe.TryGet( () => fe.XamlRoot?.Content ) );
+		object? dataContext = AutomationSafe.TryGet( () => fe.DataContext );
+		json[ "dataContext" ] = dataContext?.GetType().Name;
+		json[ "dataItem" ] = dataContext is RowData row
 			? AutomationValueSerializer.ToNode( row, AutomationValueSerializer.SnapshotLimits.Shallow )
 			: null;
 		JsonArray ancestors = [];
-		for( DependencyObject? p = VisualTreeHelper.GetParent( fe );
+		for( DependencyObject? p = AutomationSafe.TryGet( () => VisualTreeHelper.GetParent( fe ) );
 			p is not null && ancestors.Count < 40;
-			p = VisualTreeHelper.GetParent( p ) )
+			p = AutomationSafe.TryGet( () => VisualTreeHelper.GetParent( p ) ) )
 		{
 			if( p is FrameworkElement pf )
-				ancestors.Add( pf.Name is { Length: > 0 } n ? $"{pf.GetType().Name}#{n}" : pf.GetType().Name );
+			{
+				string? pfName = AutomationSafe.TryGet( () => pf.Name );
+				ancestors.Add( pfName is { Length: > 0 } n ? $"{pf.GetType().Name}#{n}" : pf.GetType().Name );
+			}
 		}
 		json[ "ancestors" ] = ancestors;
 		return json;
@@ -390,15 +464,15 @@ internal static class UiInspector
 	public static string? TextOf( FrameworkElement fe ) => fe switch
 	{
 		PasswordBox => "••••",
-		TextBox t => t.Text,
-		AutoSuggestBox a => a.Text,
-		NumberBox n => double.IsNaN( n.Value ) ? "" : n.Value.ToString( CultureInfo.InvariantCulture ),
-		Slider s => s.Value.ToString( CultureInfo.InvariantCulture ),
-		TextBlock tb => tb.Text,
-		RichTextBlock rtb => string.Concat(
-			rtb.Blocks.OfType<Paragraph>().SelectMany( static p => p.Inlines.OfType<Run>() ).Select( static r => r.Text ) ),
-		ComboBox cb => cb.SelectedItem is { } item ? ItemText( item ) : null,
-		ProgressBar pb => pb.IsIndeterminate ? "indeterminate" : $"{pb.Value}/{pb.Maximum}",
+		TextBox t => AutomationSafe.TryGet( () => t.Text ),
+		AutoSuggestBox a => AutomationSafe.TryGet( () => a.Text ),
+		NumberBox n => AutomationSafe.TryGet( () => double.IsNaN( n.Value ) ? "" : n.Value.ToString( CultureInfo.InvariantCulture ) ),
+		Slider s => AutomationSafe.TryGet( () => s.Value.ToString( CultureInfo.InvariantCulture ) ),
+		TextBlock tb => AutomationSafe.TryGet( () => tb.Text ),
+		RichTextBlock rtb => AutomationSafe.TryGet( () => string.Concat(
+			rtb.Blocks.OfType<Paragraph>().SelectMany( static p => p.Inlines.OfType<Run>() ).Select( static r => r.Text ) ) ),
+		ComboBox cb => AutomationSafe.TryGet( () => cb.SelectedItem ) is { } item ? ItemText( item ) : null,
+		ProgressBar pb => AutomationSafe.TryGet( () => pb.IsIndeterminate ? "indeterminate" : $"{pb.Value}/{pb.Maximum}" ),
 		_ => null,
 	};
 
@@ -406,7 +480,7 @@ internal static class UiInspector
 	{
 		null => "",
 		string s => s,
-		ContentControl { Content: { } c } => ContentText( c ) ?? c.ToString() ?? "",
+		ContentControl cc => AutomationSafe.TryGet( () => cc.Content ) is { } c ? ContentText( c ) ?? c.ToString() ?? "" : "",
 		RowData row => row.Name ?? row.Text ?? row.ToString() ?? "",
 		_ => item.ToString() ?? "",
 	};
@@ -424,13 +498,21 @@ internal static class UiInspector
 			ComboBox => [ "select", "expand" ],
 			Selector or TreeView => [ "select" ],
 			Expander => [ "expand", "collapse" ],
-			Control { IsTabStop: true } => [ "focus" ],
+			Control control when AutomationSafe.TryGet( () => control.IsTabStop ) => [ "focus" ],
 			_ => [],
 		};
-		return actions.Length > 0 && fe is Control { IsEnabled: false } ? [ "disabled" ] : actions;
+		return actions.Length > 0 && fe is Control c && !AutomationSafe.TryGet( () => c.IsEnabled ) ? [ "disabled" ] : actions;
 	}
 
-	public static async Task<(byte[] Bgra, int Width, int Height)> CapturePixelsAsync( UIElement element )
+	public static Task<(byte[] Bgra, int Width, int Height)> CapturePixelsAsync( UIElement element )
+	{
+		DispatcherQueue? dq = AutomationSafe.TryGet( () => element.DispatcherQueue );
+		if( dq is { HasThreadAccess: false } )
+			return RunOnDispatcherAsync( dq, () => CapturePixelsCoreAsync( element ) );
+		return CapturePixelsCoreAsync( element );
+	}
+
+	private static async Task<(byte[] Bgra, int Width, int Height)> CapturePixelsCoreAsync( UIElement element )
 	{
 		await UiThread.YieldSliceAsync();
 		RenderTargetBitmap bitmap = new();
@@ -446,7 +528,19 @@ internal static class UiInspector
 		return (bgra, width, height);
 	}
 
-	public static async Task<JsonObject> PerformAsync( FrameworkElement fe, string action, JsonElement value )
+	public static Task<JsonObject> PerformAsync( FrameworkElement fe, string action, JsonElement value )
+	{
+		DispatcherQueue? dq = AutomationSafe.TryGet( () => fe.DispatcherQueue );
+		if( dq is { HasThreadAccess: false } )
+			return RunOnDispatcherAsync( dq, () => PerformCoreAsync( fe, action, value, dq ) );
+		return PerformCoreAsync( fe, action, value, dq );
+	}
+
+	private static async Task<JsonObject> PerformCoreAsync(
+		FrameworkElement fe,
+		string action,
+		JsonElement value,
+		DispatcherQueue? dq )
 	{
 		if( fe is Control { IsEnabled: false } )
 			throw AutomationException.Invalid( $"element {IdOf( fe )} ({fe.GetType().Name}) is disabled" );
@@ -465,7 +559,33 @@ internal static class UiInspector
 				$"unknown action '{action}'; supported: {string.Join( ", ", SupportedActions )}" ),
 		};
 		await Task.Yield();
-		return new JsonObject { [ "action" ] = action, [ "note" ] = note, [ "element" ] = Describe( fe ) };
+		JsonObject described = dq is { HasThreadAccess: false }
+			? await RunOnDispatcherAsync( dq, () => Task.FromResult( Describe( fe ) ) ).ConfigureAwait( false )
+			: Describe( fe );
+		return new JsonObject { [ "action" ] = action, [ "note" ] = note, [ "element" ] = described };
+	}
+
+	private static Task<T> RunOnDispatcherAsync<T>( DispatcherQueue queue, Func<Task<T>> work )
+	{
+		if( queue.HasThreadAccess )
+			return work();
+
+		TaskCompletionSource<T> tcs = new( TaskCreationOptions.RunContinuationsAsynchronously );
+		if( !queue.TryEnqueue( async () =>
+		{
+			try
+			{
+				tcs.TrySetResult( await work() );
+			}
+			catch( Exception ex )
+			{
+				tcs.TrySetException( ex );
+			}
+		} ) )
+		{
+			tcs.TrySetException( AutomationException.UiUnavailable( "the UI dispatcher did not accept the work item (shutting down?)" ) );
+		}
+		return tcs.Task;
 	}
 
 	private static AutomationPeer? GetPeer( FrameworkElement fe )
@@ -501,16 +621,18 @@ internal static class UiInspector
 		}
 		if( fe is ButtonBase button )
 		{
+			if( button.Command is ICommand command )
+			{
+				if( !command.CanExecute( button.CommandParameter ) )
+					throw AutomationException.Invalid( $"{fe.GetType().Name} command cannot currently execute" );
+				command.Execute( button.CommandParameter );
+				return "executed the button's command";
+			}
 			const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 			if( typeof( ButtonBase ).GetMethod( "OnClick", Flags ) is { } onClick )
 			{
 				onClick.Invoke( button, null );
 				return "clicked";
-			}
-			if( button.Command is ICommand command && command.CanExecute( button.CommandParameter ) )
-			{
-				command.Execute( button.CommandParameter );
-				return "executed the button's command";
 			}
 		}
 		if( fe is TreeViewItem tvi )

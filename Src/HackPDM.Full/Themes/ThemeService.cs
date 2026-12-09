@@ -42,6 +42,8 @@ public sealed class FullThemeService : IThemeController
 		(string Role, string ColorKey)[] ColorEntries,
 		(string Role, SolidColorBrush Brush)[] RoleBrushes,
 		(string Key, SolidColorBrush Brush)[] FluentBrushes,
+		(string Role, SolidColorBrush Brush)[] AppBrushes,
+		LinearGradientBrush? TabUnderlineBrush,
 		ResourceDictionary? OverrideDictionary );
 
 	private static readonly (string Role, string ColorKey)[] NonAppMaterialColorKeys = MaterialRoles.Names
@@ -301,7 +303,17 @@ public sealed class FullThemeService : IThemeController
 			td[ PanelCornerKey ] = panelCorner;
 			td[ PanelThicknessKey ] = panelThickness;
 		}
-		RecolorIn( resources, PanelStrokeKey, ThemePresets.PanelStroke( resolved, f ) );
+		uint activePanelStroke = ThemePresets.PanelStroke( resolved, f );
+		uint lightPanelStroke = ThemePresets.PanelStroke( resolved.IsDark ? ThemePresets.Palette( PaletteName.Light ) : resolved, f );
+		uint darkPanelStroke = ThemePresets.PanelStroke( resolved.IsDark ? resolved : ThemePresets.Palette( PaletteName.Dark ), f );
+		RecolorIn( resources, PanelStrokeKey, activePanelStroke );
+		foreach( var (key, stroke) in new[] { ("Default", activePanelStroke), ("Light", lightPanelStroke), ("Dark", darkPanelStroke) } )
+		{
+			if( TryGetThemeDict( resources, key ) is { } td )
+				RecolorIn( td, PanelStrokeKey, stroke );
+		}
+		foreach( var (dictKey, scheme) in new[] { ("Default", active), ("Light", light), ("Dark", dark) } )
+			RecolorThemeDictionaries( resources, dictKey, scheme, MaterialRoles.FluentBrushes( scheme ) );
 		if( !deferCompactRemoval && !f.CompactDensity && FindCompactDictionary( resources ) is { } compact )
 			resources.MergedDictionaries.Remove( compact );
 		_startupApplied = (palette, highContrastText, active);
@@ -406,6 +418,16 @@ public sealed class FullThemeService : IThemeController
 					if( fluentBrushes.TryGetValue( key, out uint argb ) )
 						SetBrushColor( brush, argb );
 				}
+				foreach( var (role, brush) in binding.AppBrushes )
+					SetBrushColor( brush, scheme[ role ] );
+				if( binding.TabUnderlineBrush is { GradientStops.Count: >= 4 } underline )
+				{
+					Color primary = UiColors.ToUiColor( scheme[ MaterialRoles.Primary ] );
+					if( underline.GradientStops[ ^2 ].Color != primary )
+						underline.GradientStops[ ^2 ].Color = primary;
+					if( underline.GradientStops[ ^1 ].Color != primary )
+						underline.GradientStops[ ^1 ].Color = primary;
+				}
 			}
 			if( binding.OverrideDictionary is { } od )
 			{
@@ -431,6 +453,8 @@ public sealed class FullThemeService : IThemeController
 			List<(string Role, string ColorKey)> colorEntries = [];
 			List<(string Role, SolidColorBrush Brush)> roleBrushes = [];
 			List<(string Key, SolidColorBrush Brush)> fluentTargets = [];
+			List<(string Role, SolidColorBrush Brush)> appTargets = [];
+			LinearGradientBrush? tabUnderline = null;
 
 			if( td is not null )
 			{
@@ -447,6 +471,17 @@ public sealed class FullThemeService : IThemeController
 					if( td.TryGetValue( key, out object? fb ) && fb is SolidColorBrush fsb )
 						fluentTargets.Add( (key, fsb) );
 				}
+				foreach( var (key, role) in MaterialRoles.AppBrushes )
+				{
+					if( td.TryGetValue( key, out object? ab ) && ab is SolidColorBrush asb )
+						appTargets.Add( (role, asb) );
+				}
+				if( td.TryGetValue( MaterialRoles.TabUnderlineBrushKey, out object? ub )
+					&& ub is LinearGradientBrush lgb
+					&& lgb.GradientStops.Count >= 4 )
+				{
+					tabUnderline = lgb;
+				}
 			}
 
 #pragma warning disable CS0618
@@ -454,8 +489,22 @@ public sealed class FullThemeService : IThemeController
 				? TryGetThemeDict( overrideDict, themeKey )
 				: null;
 #pragma warning restore CS0618
-			if( colorEntries.Count > 0 || roleBrushes.Count > 0 || fluentTargets.Count > 0 || od is not null )
-				bindings.Add( new ThemeDictionaryBinding( td, [ .. colorEntries ], [ .. roleBrushes ], [ .. fluentTargets ], od ) );
+			if( colorEntries.Count > 0
+				|| roleBrushes.Count > 0
+				|| fluentTargets.Count > 0
+				|| appTargets.Count > 0
+				|| tabUnderline is not null
+				|| od is not null )
+			{
+				bindings.Add( new ThemeDictionaryBinding(
+					td,
+					[ .. colorEntries ],
+					[ .. roleBrushes ],
+					[ .. fluentTargets ],
+					[ .. appTargets ],
+					tabUnderline,
+					od ) );
+			}
 		}
 		return _themeBindingsByKey[ themeKey ] = [ .. bindings ];
 	}
@@ -551,23 +600,35 @@ public sealed class FullThemeService : IThemeController
 	private void UpdateDerivedBrushes( bool updatePanel )
 	{
 		ResourceDictionary resources = Application.Current.Resources;
-		if( updatePanel )
-			RecolorIn( resources, PanelStrokeKey, ThemePresets.PanelStroke( ThemePresets.Palette( Palette ), ThemePresets.Form( Form ) ) );
+		uint? panelStroke = updatePanel
+			? ThemePresets.PanelStroke( ThemePresets.Palette( Palette ), ThemePresets.Form( Form ) )
+			: null;
+		if( panelStroke is uint activeStroke )
+			RecolorIn( resources, PanelStrokeKey, activeStroke );
 
 		uint alternate = ThemePresets.AlternateRowTint( _applied, IsDarkActive );
 		uint selected = _applied[ MaterialRoles.SecondaryContainer ];
 		uint layer = _applied[ MaterialRoles.OnSecondaryContainer ] & 0x00FFFFFF;
 		uint selectedHover = ThemePresets.Blend( 0x14000000 | layer, selected );
 		uint selectedPressed = ThemePresets.Blend( 0x1F000000 | layer, selected );
+		uint onSurfaceRgb = _applied[ MaterialRoles.OnSurface ] & 0x00FFFFFF;
+		uint rowHover = ( ( IsDarkActive ? 0x24u : 0x16u ) << 24 ) | onSurfaceRgb;
+		uint rowPressed = ( ( IsDarkActive ? 0x30u : 0x22u ) << 24 ) | onSurfaceRgb;
+		uint dropZone = ( ( IsDarkActive ? 0x33u : 0x28u ) << 24 ) | ( _applied[ MaterialRoles.Primary ] & 0x00FFFFFF );
 		string targetDictKey = IsDarkActive ? "Dark" : "Light";
 		foreach( string dictKey in PresetApplies ? [ targetDictKey, "Default" ] : (string[])[ targetDictKey ] )
 		{
 			if( TryGetThemeDict( resources, dictKey ) is not { } td )
 				continue;
+			if( panelStroke is uint stroke )
+				RecolorIn( td, PanelStrokeKey, stroke );
 			RecolorIn( td, TableViewRowAlternateKey, alternate );
+			RecolorIn( td, "TableViewRowBackgroundPointerOver", rowHover );
+			RecolorIn( td, "TableViewRowBackgroundPressed", rowPressed );
 			RecolorIn( td, "TableViewRowBackgroundSelected", selected );
 			RecolorIn( td, "TableViewRowBackgroundSelectedPointerOver", selectedHover );
 			RecolorIn( td, "TableViewRowBackgroundSelectedPressed", selectedPressed );
+			RecolorIn( td, "HackDropZoneBackgroundBrush", dropZone );
 		}
 	}
 

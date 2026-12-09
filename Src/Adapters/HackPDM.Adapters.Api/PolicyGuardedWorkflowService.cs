@@ -146,6 +146,7 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 	{
 		ArgumentNullException.ThrowIfNull( command );
 		return GuardedAsync( "pdm.execute_logical_delete", command.ExpectedPlanDigest,
+			effective => PdmPolicyCommandGuard.Validate( effective, command ),
 			() => _inner.ExecuteLogicalDeleteAsync( command, progress, ct ) );
 	}
 

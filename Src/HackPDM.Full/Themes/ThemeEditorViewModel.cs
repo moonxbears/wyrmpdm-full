@@ -31,7 +31,7 @@ public sealed partial class ThemeColorItem( ThemeColorKey key, bool isGroupStart
 	[ObservableProperty] public partial bool IsOverridden { get; set; }
 }
 
-/// <summary>Theme editor: pick light/dark/system, change shared theme colors live, and save them to AppConfig.json.</summary>
+/// <summary>Theme editor: pick light/dark/system, change shared theme colors live, and save them to settings.json.</summary>
 [Bindable]
 public sealed partial class ThemeEditorViewModel : ObservableObject
 {

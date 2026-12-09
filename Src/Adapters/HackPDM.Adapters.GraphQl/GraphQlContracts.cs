@@ -37,7 +37,9 @@ public sealed record SearchEntriesInput(
 	bool LatestOnly = true,
 	bool IncludeDeleted = false,
 	int Limit = 500,
-	int Offset = 0 );
+	int Offset = 0,
+	bool PresentLocally = false,
+	bool AllVersions = false );
 
 public sealed record PlanGetLatestInput(
 	int? DirectoryId = null,
@@ -68,13 +70,15 @@ public sealed record ExecuteCheckoutInput(
 
 public sealed record PlanUnCheckoutInput(
 	IReadOnlyList<int> EntryIds,
-	bool IncludeDependencies = true );
+	bool IncludeDependencies = true,
+	bool ForceOtherMachine = false );
 
 public sealed record ExecuteUnCheckoutInput(
 	IReadOnlyList<int> EntryIds,
 	bool IncludeDependencies = true,
 	bool RevertLocalChanges = false,
-	string? ExpectedPlanDigest = null );
+	string? ExpectedPlanDigest = null,
+	bool ForceOtherMachine = false );
 
 public sealed record PlanCommitInput(
 	IReadOnlyList<string>? LocalPaths = null,
@@ -92,22 +96,27 @@ public sealed record ExecuteCommitInput(
 	bool SkipBrokenDependencies = false,
 	string? ExpectedPlanDigest = null );
 
-public sealed record PlanLogicalDeleteInput( IReadOnlyList<int> EntryIds );
+public sealed record PlanLogicalDeleteInput(
+	IReadOnlyList<int> EntryIds,
+	bool DeleteUnmodifiedLocalFiles = false );
 
 public sealed record ExecuteLogicalDeleteInput(
 	IReadOnlyList<int> EntryIds,
-	string? ExpectedPlanDigest = null );
+	string? ExpectedPlanDigest = null,
+	bool DeleteUnmodifiedLocalFiles = false );
 
 public sealed record PlanRestoreInput(
 	IReadOnlyList<int>? EntryIds = null,
 	int? DirectoryId = null,
-	bool Recursive = false );
+	bool Recursive = false,
+	IReadOnlyList<int>? DirectoryIds = null );
 
 public sealed record ExecuteRestoreInput(
 	IReadOnlyList<int>? EntryIds = null,
 	int? DirectoryId = null,
 	bool Recursive = false,
-	string? ExpectedPlanDigest = null );
+	string? ExpectedPlanDigest = null,
+	IReadOnlyList<int>? DirectoryIds = null );
 
 public sealed record PlanPermanentDeleteInput( IReadOnlyList<int> EntryIds );
 

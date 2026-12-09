@@ -159,6 +159,8 @@ public static partial class PdmAutomationCommands
 		remoteDate = e.RemoteDate,
 		latestVersionId = e.LatestVersionId,
 		fullName = e.FullName,
+		checkoutNodeId = e.CheckoutNodeId,
+		checkoutNodeName = e.CheckoutNodeName,
 	};
 
 	private static Exception MapPdmError( PdmError? error )
@@ -264,23 +266,28 @@ public static partial class PdmAutomationCommands
 			{
 				bool deps = a.Bool( "include_dependencies", false );
 				bool revert = a.Bool( "revert_local_changes", false );
+				bool forceOther = a.Bool( "force_other_machine", false );
 				UnCheckoutPlanDto plan = UnwrapPdm( await wf.PlanUnCheckoutAsync(
-					new PlanUnCheckoutRequest( EntryIds: ids, IncludeDependencies: deps ), token ).ConfigureAwait( false ) );
+					new PlanUnCheckoutRequest( EntryIds: ids, IncludeDependencies: deps, ForceOtherMachine: forceOther ), token ).ConfigureAwait( false ) );
 				await UnwrapPdmAsync( wf.ExecuteUnCheckoutAsync(
 					new ExecuteUnCheckoutCommand(
 						EntryIds: ids,
 						IncludeDependencies: deps,
 						RevertLocalChanges: revert,
-						ExpectedPlanDigest: plan.PlanDigest ),
+						ExpectedPlanDigest: plan.PlanDigest,
+						ForceOtherMachine: forceOther ),
 					ct: token ) ).ConfigureAwait( false );
 			},
 			static s => s.Booleans(
 				("include_dependencies", "Also release referenced dependency entries", false),
-				("revert_local_changes", "Overwrite uncommitted local changes with the server version", false) ),
+				("revert_local_changes", "Overwrite uncommitted local changes with the server version", false),
+				("force_other_machine", "Allow undoing a checkout held on another workstation", false) ),
 			preCheck: static ( a, ctx ) =>
 			{
 				if( !ctx.Registry.Policy.AllowDestructive && a.Bool( "revert_local_changes", false ) )
 					throw AutomationException.Disabled( "Reverting local uncommitted changes is denied under non-destructive policy." );
+				if( !ctx.Registry.Policy.AllowDestructive && a.Bool( "force_other_machine", false ) )
+					throw AutomationException.Disabled( "Force-releasing a checkout held on another machine is denied under non-destructive policy." );
 			} );
 
 		pdm.Add( "commit", "Commit (check in)",
@@ -331,14 +338,16 @@ public static partial class PdmAutomationCommands
 		EntryOp( "delete", "Delete (logical)",
 			"Marks the given entries deleted on the server (restorable with pdm.restore).",
 			"delete", "Delete",
-			static async ( wf, _, ids, token ) =>
+			static async ( wf, a, ids, token ) =>
 			{
+				bool deleteLocal = a.Bool( "delete_unmodified_local_files", false );
 				DeletePlanDto plan = UnwrapPdm( await wf.PlanLogicalDeleteAsync(
-					new PlanLogicalDeleteRequest( ids ), token ).ConfigureAwait( false ) );
+					new PlanLogicalDeleteRequest( ids, deleteLocal ), token ).ConfigureAwait( false ) );
 				await UnwrapPdmAsync( wf.ExecuteLogicalDeleteAsync(
-					new ExecuteLogicalDeleteCommand( ids, ExpectedPlanDigest: plan.PlanDigest ), ct: token ) )
+					new ExecuteLogicalDeleteCommand( ids, ExpectedPlanDigest: plan.PlanDigest, DeleteUnmodifiedLocalFiles: deleteLocal ), ct: token ) )
 					.ConfigureAwait( false );
 			},
+			static s => s.Boolean( "delete_unmodified_local_files", "Also delete unmodified local files", @default: false ),
 			hints: Op | AutomationHints.Destructive );
 
 		pdm.Add( "restore", "Restore deleted entries",

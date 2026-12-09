@@ -210,6 +210,8 @@ internal static class RestWorkflowDispatcher
 					ExecuteLogicalDeleteCommand? cmd = await ReadBodyAsync( httpContext.Request, PdmContractsJsonContext.Default.ExecuteLogicalDeleteCommand, ct ).ConfigureAwait( false );
 					if( cmd is null )
 						return PdmHttpResultMapper.ToProblemResult( new PdmError( PdmErrorCode.InvalidInput, "Request body is required for execute_logical_delete." ), httpContext );
+					if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+						return PdmHttpResultMapper.ToProblemResult( guard.Error, httpContext );
 					if( ValidatePlanDigest( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } err )
 						return PdmHttpResultMapper.ToProblemResult( err, httpContext );
 					return await RunJobAsync( operationName, callContext, waitForCompletion, httpContext, jobs,

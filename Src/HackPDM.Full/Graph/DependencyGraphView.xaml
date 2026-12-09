@@ -91,8 +91,8 @@
 									Origin="{x:Bind Origin, Mode=OneWay}" />
 								<TextBlock
 									VerticalAlignment="Center"
-									FontSize="14"
 									FontWeight="{x:Bind NameFontWeight, Mode=OneWay}"
+									Style="{StaticResource BodyMedium}"
 									Text="{x:Bind Name}" />
 							</StackPanel>
 						</DataTemplate>
@@ -295,13 +295,13 @@
 									<TextBlock
 										Foreground="{ThemeResource OnSurfaceVariantBrush}"
 										Style="{StaticResource BodySmall}"
-										Text="0 means no limit."
+										Text="0 means no local limit (server caps at depth 50 and 2,000 files)."
 										TextWrapping="Wrap" />
 									<NumberBox
 										Header="Depth (steps from the selected files)"
-										Maximum="99"
+										Maximum="50"
 										Style="{StaticResource GraphLimitBoxStyle}"
-										ToolTipService.ToolTip="How many links away from a selected file a file may be. 1 shows only the files it uses directly."
+										ToolTipService.ToolTip="How many links away from a selected file a file may be (max 50, matching server limit; 0 = no local limit). 1 shows only the files it uses directly."
 										Value="{x:Bind ViewModel.MaxDepth, Mode=TwoWay}" />
 									<NumberBox
 										Header="Breadth (files under each file)"
@@ -315,6 +315,12 @@
 										Style="{StaticResource GraphLimitBoxStyle}"
 										ToolTipService.ToolTip="How far side branches may grow off each selected file's longest chain. 1 keeps the trunk with one-file nubs; higher values let branches grow into sub-trees."
 										Value="{x:Bind ViewModel.MaxBranchDepth, Mode=TwoWay}" />
+									<TextBlock
+										Foreground="{ThemeResource PrimaryBrush}"
+										Style="{StaticResource BodySmall}"
+										Text="{x:Bind ViewModel.LimitFeedbackText, Mode=OneWay}"
+										TextWrapping="Wrap"
+										Visibility="{x:Bind ViewModel.HasLimitFeedback, Mode=OneWay}" />
 									<Button
 										HorizontalAlignment="Right"
 										Command="{x:Bind ViewModel.ClearLimitsCommand}"
@@ -366,6 +372,29 @@
 							TextAlignment="Center"
 							TextWrapping="Wrap"
 							Visibility="{x:Bind ViewModel.HasGraphError, Mode=OneWay}" />
+						<Border
+							x:Name="GraphNoticeBanner"
+							x:Load="{x:Bind ViewModel.IsGraphNoticeVisible, Mode=OneWay}"
+							Margin="12,12,12,0"
+							HorizontalAlignment="Left"
+							VerticalAlignment="Top"
+							IsHitTestVisible="False"
+							Style="{StaticResource HackBannerWarningStyle}">
+							<StackPanel Orientation="Horizontal" Spacing="8">
+								<FontIcon
+									VerticalAlignment="Center"
+									FontSize="14"
+									Foreground="{ThemeResource OnTertiaryContainerBrush}"
+									Glyph="&#xE7BA;" />
+								<TextBlock
+									VerticalAlignment="Center"
+									Foreground="{ThemeResource OnTertiaryContainerBrush}"
+									Style="{StaticResource BodySmall}"
+									Text="{x:Bind ViewModel.GraphNoticeText, Mode=OneWay}"
+									TextWrapping="Wrap" />
+							</StackPanel>
+						</Border>
+
 						<Border
 							x:Name="GraphBusyOverlay"
 							x:Load="{x:Bind ViewModel.IsGraphBusyOverlayVisible, Mode=OneWay}"
@@ -505,7 +534,8 @@
 					Margin="4,0"
 					Style="{StaticResource HackCaptionStyle}"
 					Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
-					TextTrimming="CharacterEllipsis" />
+					TextTrimming="CharacterEllipsis"
+					ToolTipService.ToolTip="{x:Bind ViewModel.StatusToolTip, Mode=OneWay}" />
 			</Grid>
 		</Grid>
 	</Grid>

@@ -1,10 +1,14 @@
 using System;
 
+using HackPDM.Core.Configuration;
 using HackPDM.Full.Presentation.Configuration;
 using HackPDM.Infrastructure;
 using HackPDM.UI.Kernel.Contracts;
 using HackPDM.UI.Kernel.Hosting;
 
+#if WINDOWS
+using Microsoft.UI.Composition.SystemBackdrops;
+#endif
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -28,6 +32,17 @@ public sealed partial class PipWindow : Window, IUiLockableWindow
 
 	private void ConfigureWindow()
 	{
+#if WINDOWS
+		try
+		{
+			if( MicaController.IsSupported() )
+				SystemBackdrop = new MicaBackdrop();
+		}
+		catch( Exception ex )
+		{
+			HackLogger.Warn( nameof( PipWindow ), $"MicaBackdrop unavailable: {ex.Message}", ex );
+		}
+#endif
 		X11WindowInterop.KeepRenderChildInSync( this );
 		bool compactOverlay = false;
 #if WINDOWS

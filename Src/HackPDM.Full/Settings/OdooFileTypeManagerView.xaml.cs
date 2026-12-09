@@ -31,6 +31,13 @@ public sealed partial class OdooFileTypeManagerView : Page
 		new( "Description", "FilterDescriptionCell", SortMemberPath: "Description" ),
 	];
 
+	private static readonly TableColumnSpec[] UnknownCols =
+	[
+		new( "Extension", "UnknownExtensionCell", 140, SortMemberPath: "Extension" ),
+		new( "Files", "UnknownCountCell", 90, SortMemberPath: "FileCount" ),
+		new( "Sample Path", "UnknownSamplePathCell", SortMemberPath: "SamplePath" ),
+	];
+
 	private WeakReference<Window>? _windowRef;
 
 	public OdooFileTypeManagerViewModel ViewModel { get; } = new(
@@ -43,6 +50,8 @@ public sealed partial class OdooFileTypeManagerView : Page
 		InitializeComponent();
 		TableColumns.Populate( FileTypesTable, Resources, TypeCols );
 		TableColumns.Populate( EntryFiltersTable, Resources, FilterCols );
+		TableColumns.Populate( UnknownExtensionsTable, Resources, UnknownCols );
+		ViewModel.UnknownExtensionsScanCompleted += OnUnknownExtensionsScanCompleted;
 		KeyDown += OnPageKeyDown;
 		OperationLockedViewModelBase.BindLifecycle(
 			this,
@@ -68,7 +77,14 @@ public sealed partial class OdooFileTypeManagerView : Page
 	private void Cleanup()
 	{
 		DetachWindowClosed();
+		ViewModel.UnknownExtensionsScanCompleted -= OnUnknownExtensionsScanCompleted;
 		ViewModel.CancelPendingOperations();
+	}
+
+	private void OnUnknownExtensionsScanCompleted()
+	{
+		if( RulesTabView is not null )
+			RulesTabView.SelectedIndex = 2;
 	}
 
 	private void DetachWindowClosed()

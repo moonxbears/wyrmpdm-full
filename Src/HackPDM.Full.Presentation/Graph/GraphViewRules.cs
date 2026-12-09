@@ -18,6 +18,10 @@ public readonly record struct FocusNodePlan( int? SelectEntryIndex, bool ClearLi
 /// <summary>Pure WinUI-free dependency graph transition, focus, formatting, and indexing rules.</summary>
 public static class GraphViewRules
 {
+	public const int ServerMaxDepth = 50;
+	public const int ServerMaxNodes = 2000;
+	public const int MaxBreadthLimit = 999;
+	public const int MaxBranchDepthLimit = 99;
 	public static GraphThemeTransition EvaluateThemeTransition(
 		GraphTheme currentTheme,
 		GraphTheme targetTheme,
@@ -73,8 +77,31 @@ public static class GraphViewRules
 		return new FocusNodePlan( entryIndex, ClearListSelection: entryIndex is null, ShouldReloadRoots: !alreadyFocused );
 	}
 
-	public static int ToLimit( double value )
-		=> double.IsFinite( value ) ? Math.Max( 0, (int)Math.Round( value ) ) : 0;
+	public static int ToLimit( double value, int max = int.MaxValue )
+	{
+		if( double.IsNaN( value ) || value <= 0 )
+			return 0;
+		int upper = Math.Max( 0, max );
+		if( double.IsPositiveInfinity( value ) || value >= upper )
+			return upper;
+		return Math.Clamp( (int)Math.Round( value ), 0, upper );
+	}
+
+	public static (int Value, bool WasAdjusted, string? Feedback) ClampLimit(
+		double value,
+		int max,
+		string label,
+		bool isServerCapped = false )
+	{
+		int upper = Math.Max( 0, max );
+		if( double.IsNaN( value ) )
+			return (0, true, $"{label} reset to 0 (no local limit).");
+		if( value < 0 )
+			return (0, true, $"{label} cannot be negative; reset to 0.");
+		if( double.IsPositiveInfinity( value ) || value > upper )
+			return (upper, true, $"{label} capped at {upper}{( isServerCapped ? " (server limit)" : string.Empty )}.");
+		return (ToLimit( value, upper ), false, null);
+	}
 
 	public static string FormatLimitsSummary( GraphLimits limits )
 	{
@@ -112,12 +139,30 @@ public static class GraphViewRules
 		};
 		string text = $"{graph.Roots.Count} selected · {what} · {graph.Edges.Count} links";
 		if( hiddenNodes > 0 )
-			text += hiddenNodes == 1 ? " · 1 hidden" : $" · {hiddenNodes} hidden";
+			text += hiddenNodes == 1 ? " · 1 hidden by limits" : $" · {hiddenNodes} hidden by limits";
 		if( graph.Truncated )
-			text += " · stopped early (too many files), not everything is shown";
+			text += $" · stopped early (server limit: max depth {ServerMaxDepth}, max {ServerMaxNodes} files), not everything is shown";
 		if( selectedNode is { } node )
 			text += $"   |   {node.Path}  ({ByteSize.Format( node.Size, " " )})";
 		return text;
+	}
+
+	public static string FormatGraphNotice( DependencyGraph graph, int hiddenNodes, GraphLimits limits )
+	{
+		if( graph.Nodes.Count == 0 )
+			return string.Empty;
+
+		List<string> parts = [];
+		if( graph.Truncated )
+			parts.Add( $"Server limit reached (max depth {ServerMaxDepth}, max {ServerMaxNodes:N0} files) — partial graph shown." );
+		if( hiddenNodes > 0 )
+		{
+			string summary = limits.Any ? FormatLimitsSummary( limits ) : "path filter";
+			parts.Add( hiddenNodes == 1
+				? $"1 loaded file hidden ({summary})."
+				: $"{hiddenNodes} loaded files hidden ({summary})." );
+		}
+		return string.Join( " ", parts );
 	}
 
 	public static string FormatRelatedSummary(

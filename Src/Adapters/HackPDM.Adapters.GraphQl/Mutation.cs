@@ -56,7 +56,7 @@ public sealed class Mutation
 			"pdm.plan_uncheckout",
 			authorizer,
 			() => workflow.PlanUnCheckoutAsync(
-				new PlanUnCheckoutRequest( input.EntryIds, input.IncludeDependencies ),
+				new PlanUnCheckoutRequest( input.EntryIds, input.IncludeDependencies, input.ForceOtherMachine ),
 				ct ),
 			static plan => new UnCheckoutPlanPayload( Plan: plan ),
 			static err => new UnCheckoutPlanPayload( Error: err ) );
@@ -90,7 +90,7 @@ public sealed class Mutation
 		return ExecutePlanAsync(
 			"pdm.plan_logical_delete",
 			authorizer,
-			() => workflow.PlanLogicalDeleteAsync( new PlanLogicalDeleteRequest( input.EntryIds ), ct ),
+			() => workflow.PlanLogicalDeleteAsync( new PlanLogicalDeleteRequest( input.EntryIds, input.DeleteUnmodifiedLocalFiles ), ct ),
 			static plan => new DeletePlanPayload( Plan: plan ),
 			static err => new DeletePlanPayload( Error: err ) );
 	}
@@ -106,7 +106,7 @@ public sealed class Mutation
 			"pdm.plan_restore_deleted",
 			authorizer,
 			() => workflow.PlanRestoreDeletedAsync(
-				new PlanRestoreRequest( input.EntryIds, input.DirectoryId, input.Recursive ),
+				new PlanRestoreRequest( input.EntryIds, input.DirectoryId, input.Recursive, input.DirectoryIds ),
 				ct ),
 			static plan => new RestorePlanPayload( Plan: plan ),
 			static err => new RestorePlanPayload( Error: err ) );
@@ -203,7 +203,8 @@ public sealed class Mutation
 			input.EntryIds,
 			input.IncludeDependencies,
 			input.RevertLocalChanges,
-			input.ExpectedPlanDigest );
+			input.ExpectedPlanDigest,
+			input.ForceOtherMachine );
 
 		return StartWorkflowJob(
 			"pdm.execute_uncheckout",
@@ -245,14 +246,15 @@ public sealed class Mutation
 		[Service] GraphQlPolicyAuthorizer authorizer )
 	{
 		ArgumentNullException.ThrowIfNull( input );
-		ExecuteLogicalDeleteCommand cmd = new( input.EntryIds, input.ExpectedPlanDigest );
+		ExecuteLogicalDeleteCommand cmd = new( input.EntryIds, input.ExpectedPlanDigest, input.DeleteUnmodifiedLocalFiles );
 
 		return StartWorkflowJob(
 			"pdm.execute_logical_delete",
 			input.ExpectedPlanDigest,
 			authorizer,
 			jobs,
-			( progress, _, ct ) => workflow.ExecuteLogicalDeleteAsync( cmd, progress, ct ) );
+			( progress, _, ct ) => workflow.ExecuteLogicalDeleteAsync( cmd, progress, ct ),
+			effective => PdmPolicyCommandGuard.Validate( effective, cmd ) );
 	}
 
 	public OperationHandlePayload ExecuteRestoreDeleted(
@@ -266,7 +268,8 @@ public sealed class Mutation
 			input.EntryIds,
 			input.DirectoryId,
 			input.Recursive,
-			input.ExpectedPlanDigest );
+			input.ExpectedPlanDigest,
+			input.DirectoryIds );
 
 		return StartWorkflowJob(
 			"pdm.execute_restore_deleted",

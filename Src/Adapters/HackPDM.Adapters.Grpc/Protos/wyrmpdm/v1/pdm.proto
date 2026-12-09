@@ -84,10 +84,12 @@ message SessionStatusReply {
   string temp_root_path = 10;
   string version_mismatch_message = 11;
   bool is_pdm_admin = 12;
+  bool credential_store_degraded = 13;
 }
 
 message DirectoryTreeRequest {
   bool include_entry_counts = 1;
+  bool include_deleted = 2;
 }
 
 message DirectoryTreeNode {
@@ -97,6 +99,7 @@ message DirectoryTreeNode {
   optional int32 parent_id = 4;
   int32 entry_count = 5;
   repeated DirectoryTreeNode children = 6;
+  bool is_deleted = 7;
 }
 
 message ListEntriesRequest {
@@ -128,6 +131,8 @@ message EntryItem {
   bool deleted = 17;
   bool local_only = 18;
   bool checked_out_to_current_user = 19;
+  optional int32 checkout_node_id = 20;
+  string checkout_node_name = 21;
 }
 
 message EntryListPage {
@@ -150,6 +155,8 @@ message SearchEntriesRequest {
   bool include_deleted = 10;
   int32 limit = 11;
   int32 offset = 12;
+  bool present_locally = 13;
+  bool all_versions = 14;
 }
 
 message SearchResultItem {
@@ -327,6 +334,7 @@ message CheckoutOperationEvent {
 message PlanUnCheckoutRequest {
   repeated int32 entry_ids = 1;
   optional bool include_dependencies = 2;
+  bool force_other_machine = 3;
 }
 
 message UnCheckoutPlan {
@@ -341,6 +349,7 @@ message ExecuteUnCheckoutRequest {
   optional bool include_dependencies = 2;
   bool revert_local_changes = 3;
   string expected_plan_digest = 4;
+  bool force_other_machine = 5;
 }
 
 message UnCheckoutOutcome {
@@ -348,6 +357,7 @@ message UnCheckoutOutcome {
   int32 reverted_file_count = 2;
   int32 kept_modified_count = 3;
   repeated PdmItemErrorMsg item_errors = 4;
+  int32 failed_count = 5;
 }
 
 message UnCheckoutOperationEvent {
@@ -403,6 +413,7 @@ message CommitOperationEvent {
 
 message PlanLogicalDeleteRequest {
   repeated int32 entry_ids = 1;
+  bool delete_unmodified_local_files = 2;
 }
 
 message DeletePlan {
@@ -415,6 +426,7 @@ message DeletePlan {
 message ExecuteLogicalDeleteRequest {
   repeated int32 entry_ids = 1;
   string expected_plan_digest = 2;
+  bool delete_unmodified_local_files = 3;
 }
 
 message DeleteOutcome {
@@ -435,6 +447,7 @@ message PlanRestoreRequest {
   repeated int32 entry_ids = 1;
   optional int32 directory_id = 2;
   bool recursive = 3;
+  repeated int32 directory_ids = 4;
 }
 
 message RestorePlan {
@@ -449,12 +462,15 @@ message ExecuteRestoreRequest {
   optional int32 directory_id = 2;
   bool recursive = 3;
   string expected_plan_digest = 4;
+  repeated int32 directory_ids = 5;
 }
 
 message RestoreOutcome {
   repeated int32 restored_entry_ids = 1;
   int32 failed_count = 2;
   repeated PdmItemErrorMsg item_errors = 3;
+  repeated int32 restored_directory_ids = 4;
+  int32 restored_directory_count = 5;
 }
 
 message RestoreOperationEvent {
