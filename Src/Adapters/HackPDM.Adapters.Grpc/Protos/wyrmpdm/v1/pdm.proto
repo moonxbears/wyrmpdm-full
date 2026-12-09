@@ -1,0 +1,584 @@
+syntax = "proto3";
+
+package wyrmpdm.v1;
+
+option csharp_namespace = "HackPDM.Adapters.Grpc.V1";
+
+service PdmQueryService {
+  rpc GetSessionStatus(Empty) returns (SessionStatusReply);
+  rpc GetDirectoryTree(DirectoryTreeRequest) returns (DirectoryTreeNode);
+  rpc ListEntries(ListEntriesRequest) returns (EntryListPage);
+  rpc SearchEntries(SearchEntriesRequest) returns (SearchResults);
+  rpc GetEntryDetailsBatch(BatchEntryDetailsRequest) returns (BatchEntryDetailsReply);
+  rpc DownloadVersionContent(VersionContentRequest) returns (stream FileChunk);
+}
+
+service PdmWorkflowService {
+  // Phase 1: Side-effect-free unary Plans
+  rpc PlanGetLatest(PlanGetLatestRequest) returns (GetLatestPlan);
+  rpc PlanCheckout(PlanCheckoutRequest) returns (CheckoutPlan);
+  rpc PlanUnCheckout(PlanUnCheckoutRequest) returns (UnCheckoutPlan);
+  rpc PlanCommit(PlanCommitRequest) returns (CommitPlan);
+  rpc PlanLogicalDelete(PlanLogicalDeleteRequest) returns (DeletePlan);
+  rpc PlanRestoreDeleted(PlanRestoreRequest) returns (RestorePlan);
+  rpc PlanPermanentDelete(PlanPermanentDeleteRequest) returns (PermanentDeletePlan);
+  rpc PlanVersionDownload(PlanVersionDownloadRequest) returns (VersionDownloadPlan);
+
+  // Phase 2: Server-streaming Executes (native progress + final outcome + HTTP/2 cancel)
+  rpc ExecuteGetLatest(ExecuteGetLatestRequest) returns (stream DownloadOperationEvent);
+  rpc ExecuteCheckout(ExecuteCheckoutRequest) returns (stream CheckoutOperationEvent);
+  rpc ExecuteUnCheckout(ExecuteUnCheckoutRequest) returns (stream UnCheckoutOperationEvent);
+  rpc ExecuteCommit(ExecuteCommitRequest) returns (stream CommitOperationEvent);
+  rpc ExecuteLogicalDelete(ExecuteLogicalDeleteRequest) returns (stream DeleteOperationEvent);
+  rpc ExecuteRestoreDeleted(ExecuteRestoreRequest) returns (stream RestoreOperationEvent);
+  rpc ExecutePermanentDelete(ExecutePermanentDeleteRequest) returns (stream DeleteOperationEvent);
+  rpc ExecuteDownloadVersions(ExecuteDownloadVersionsRequest) returns (stream DownloadOperationEvent);
+  rpc ExecuteResumeDownload(Empty) returns (stream DownloadOperationEvent);
+
+  // Client-streaming preview image upload
+  rpc UploadPreviewImage(stream PreviewChunk) returns (PreviewUploadOutcome);
+}
+
+service PdmEventService {
+  rpc SubscribeEvents(EventFilter) returns (stream DomainEvent);
+}
+
+// Full-only read service (never mutates server)
+service PdmGraphService {
+  rpc GetDependencyGraph(DependencyGraphRequest) returns (DependencyGraphReply);
+}
+
+message Empty {}
+
+message PdmItemErrorMsg {
+  string item_key = 1;
+  string code = 2;
+  string message = 3;
+  string display_name = 4;
+}
+
+message ProgressEvent {
+  string operation_id = 1;
+  string operation_name = 2;
+  string kind = 3;
+  string phase = 4;
+  int32 processed = 5;
+  int32 total = 6;
+  int32 skipped = 7;
+  int64 bytes_transferred = 8;
+  int64 total_bytes = 9;
+  string message = 10;
+  int64 timestamp_unix_ms = 11;
+}
+
+message SessionStatusReply {
+  bool is_authenticated = 1;
+  int32 user_id = 2;
+  string username = 3;
+  string database = 4;
+  string odoo_url = 5;
+  optional int32 node_id = 6;
+  string node_name = 7;
+  optional int32 root_directory_id = 8;
+  string vault_root_path = 9;
+  string temp_root_path = 10;
+  string version_mismatch_message = 11;
+  bool is_pdm_admin = 12;
+}
+
+message DirectoryTreeRequest {
+  bool include_entry_counts = 1;
+}
+
+message DirectoryTreeNode {
+  int32 id = 1;
+  string name = 2;
+  string complete_name = 3;
+  optional int32 parent_id = 4;
+  int32 entry_count = 5;
+  repeated DirectoryTreeNode children = 6;
+}
+
+message ListEntriesRequest {
+  optional int32 directory_id = 1;
+  string directory_complete_name = 2;
+  string local_folder_path = 3;
+  optional bool include_local_only = 4;
+  bool include_deleted = 5;
+  optional bool include_filtered = 6;
+}
+
+message EntryItem {
+  string name = 1;
+  string full_name = 2;
+  string extension = 3;
+  string file_type_name = 4;
+  string category_name = 5;
+  string checkout_user_name = 6;
+  string local_path = 7;
+  optional int32 entry_id = 8;
+  optional int32 directory_id = 9;
+  optional int32 latest_version_id = 10;
+  optional int32 revision = 11;
+  optional int64 size_bytes = 12;
+  string checksum = 13;
+  optional int64 local_date_unix_ms = 14;
+  optional int64 remote_date_unix_ms = 15;
+  string status = 16;
+  bool deleted = 17;
+  bool local_only = 18;
+  bool checked_out_to_current_user = 19;
+}
+
+message EntryListPage {
+  repeated EntryItem entries = 1;
+  int32 remote_count = 2;
+  int32 local_only_count = 3;
+  int32 local_and_remote_count = 4;
+}
+
+message SearchEntriesRequest {
+  string name_pattern = 1;
+  string path_pattern = 2;
+  string extension = 3;
+  optional int32 file_type_id = 4;
+  optional int32 category_id = 5;
+  string property_name = 6;
+  string property_value = 7;
+  string property_operator = 8;
+  optional bool latest_only = 9;
+  bool include_deleted = 10;
+  int32 limit = 11;
+  int32 offset = 12;
+}
+
+message SearchResultItem {
+  int32 entry_id = 1;
+  int32 latest_version_id = 2;
+  string name = 3;
+  string full_name = 4;
+  int32 revision = 5;
+  int64 file_size = 6;
+  string directory_complete_name = 7;
+  string file_type_name = 8;
+  string checkout_user_name = 9;
+  bool deleted = 10;
+}
+
+message SearchResults {
+  repeated SearchResultItem items = 1;
+  int32 total_count = 2;
+  bool has_more = 3;
+}
+
+message BatchEntryDetailsRequest {
+  repeated int32 entry_ids = 1;
+  optional bool include_history = 2;
+  optional bool include_parents = 3;
+  optional bool include_children = 4;
+  optional bool include_properties = 5;
+}
+
+message VersionHistoryItem {
+  int32 version_id = 1;
+  int32 entry_id = 2;
+  string name = 3;
+  int32 revision = 4;
+  int32 attachment_id = 5;
+  int64 file_size = 6;
+  string checksum = 7;
+  optional int64 file_modify_stamp_unix_ms = 8;
+  string created_by_name = 9;
+  optional int64 created_date_unix_ms = 10;
+  string full_name = 11;
+  string directory_complete_name = 12;
+  bool has_preview = 13;
+}
+
+message VersionRelationItem {
+  int32 child_version_id = 1;
+  int32 parent_version_id = 2;
+  int32 entry_id = 3;
+  string entry_name = 4;
+  int32 revision = 5;
+  string full_name = 6;
+  string version_name = 7;
+  string file_type_name = 8;
+  int32 count = 9;
+  string checksum = 10;
+}
+
+message VersionPropertyItem {
+  int32 id = 1;
+  string name = 2;
+  string value = 3;
+  string prop_type = 4;
+}
+
+message EntryDetailsBundle {
+  int32 entry_id = 1;
+  repeated VersionHistoryItem history = 2;
+  repeated VersionRelationItem parents = 3;
+  repeated VersionRelationItem children = 4;
+  repeated VersionPropertyItem properties = 5;
+}
+
+message BatchEntryDetailsReply {
+  map<int32, EntryDetailsBundle> entries = 1;
+}
+
+message VersionContentRequest {
+  int32 version_id = 1;
+  int32 chunk_size_bytes = 2;
+}
+
+message FileChunk {
+  bytes data = 1;
+  int64 offset = 2;
+  int64 total_bytes = 3;
+  string sha1_when_complete = 4;
+}
+
+// --- Workflow Plan / Execute Messages ---
+
+message PlanGetLatestRequest {
+  optional int32 directory_id = 1;
+  repeated int32 entry_ids = 2;
+  bool recursive = 3;
+  bool overwrite_local_modified = 4;
+}
+
+message GetLatestPlan {
+  string plan_digest = 1;
+  optional int32 directory_id = 2;
+  bool recursive = 3;
+  repeated int32 target_entry_ids = 4;
+  repeated int32 resolved_version_ids = 5;
+  repeated string modified_local_paths = 6;
+  repeated string blocked_paths = 7;
+  int64 estimated_bytes = 8;
+}
+
+message ExecuteGetLatestRequest {
+  optional int32 directory_id = 1;
+  repeated int32 entry_ids = 2;
+  bool recursive = 3;
+  bool overwrite_local_modified = 4;
+  string expected_plan_digest = 5;
+}
+
+message DownloadOutcome {
+  int32 downloaded_count = 1;
+  int32 skipped_count = 2;
+  int32 failed_count = 3;
+  int64 bytes_downloaded = 4;
+  bool resume_saved = 5;
+  repeated int32 failed_version_ids = 6;
+  repeated PdmItemErrorMsg item_errors = 7;
+}
+
+message DownloadOperationEvent {
+  oneof payload {
+    ProgressEvent progress = 1;
+    DownloadOutcome outcome = 2;
+  }
+}
+
+message PlanCheckoutRequest {
+  repeated int32 entry_ids = 1;
+  optional int32 directory_id = 2;
+  bool recursive = 3;
+  optional bool include_dependencies = 4;
+}
+
+message CheckoutPlan {
+  string plan_digest = 1;
+  repeated int32 requested_entry_ids = 2;
+  repeated int32 target_entry_ids = 3;
+  repeated int32 dependency_entry_ids = 4;
+  repeated int32 already_checked_out_to_other_ids = 5;
+  repeated string local_modified_paths = 6;
+}
+
+message ExecuteCheckoutRequest {
+  repeated int32 entry_ids = 1;
+  optional int32 directory_id = 2;
+  bool recursive = 3;
+  optional bool download_latest_first = 4;
+  optional bool include_dependencies = 5;
+  string expected_plan_digest = 6;
+}
+
+message CheckoutOutcome {
+  repeated int32 checked_out_entry_ids = 1;
+  int32 downloaded_count = 2;
+  int32 skipped_count = 3;
+  int32 failed_count = 4;
+  repeated PdmItemErrorMsg item_errors = 5;
+}
+
+message CheckoutOperationEvent {
+  oneof payload {
+    ProgressEvent progress = 1;
+    CheckoutOutcome outcome = 2;
+  }
+}
+
+message PlanUnCheckoutRequest {
+  repeated int32 entry_ids = 1;
+  optional bool include_dependencies = 2;
+}
+
+message UnCheckoutPlan {
+  string plan_digest = 1;
+  repeated int32 target_entry_ids = 2;
+  repeated int32 dependency_entry_ids = 3;
+  repeated string modified_local_paths = 4;
+}
+
+message ExecuteUnCheckoutRequest {
+  repeated int32 entry_ids = 1;
+  optional bool include_dependencies = 2;
+  bool revert_local_changes = 3;
+  string expected_plan_digest = 4;
+}
+
+message UnCheckoutOutcome {
+  repeated int32 released_entry_ids = 1;
+  int32 reverted_file_count = 2;
+  int32 kept_modified_count = 3;
+  repeated PdmItemErrorMsg item_errors = 4;
+}
+
+message UnCheckoutOperationEvent {
+  oneof payload {
+    ProgressEvent progress = 1;
+    UnCheckoutOutcome outcome = 2;
+  }
+}
+
+message PlanCommitRequest {
+  repeated string local_paths = 1;
+  repeated int32 entry_ids = 2;
+  optional int32 directory_id = 3;
+  bool recursive = 4;
+  string comment = 5;
+}
+
+message CommitPlan {
+  string plan_digest = 1;
+  repeated string local_paths = 2;
+  repeated int32 entry_ids = 3;
+  repeated string broken_dependencies = 4;
+  repeated string ignored_or_restricted_paths = 5;
+  int64 estimated_upload_bytes = 6;
+}
+
+message ExecuteCommitRequest {
+  repeated string local_paths = 1;
+  repeated int32 entry_ids = 2;
+  optional int32 directory_id = 3;
+  bool recursive = 4;
+  string comment = 5;
+  bool skip_broken_dependencies = 6;
+  string expected_plan_digest = 7;
+}
+
+message CommitOutcome {
+  int32 commit_id = 1;
+  int32 committed_count = 2;
+  int32 skipped_count = 3;
+  int32 failed_count = 4;
+  int64 bytes_uploaded = 5;
+  repeated string committed_paths = 6;
+  repeated PdmItemErrorMsg item_errors = 7;
+}
+
+message CommitOperationEvent {
+  oneof payload {
+    ProgressEvent progress = 1;
+    CommitOutcome outcome = 2;
+  }
+}
+
+message PlanLogicalDeleteRequest {
+  repeated int32 entry_ids = 1;
+}
+
+message DeletePlan {
+  string plan_digest = 1;
+  repeated int32 target_entry_ids = 2;
+  repeated int32 blocked_entry_ids = 3;
+  bool is_permanent = 4;
+}
+
+message ExecuteLogicalDeleteRequest {
+  repeated int32 entry_ids = 1;
+  string expected_plan_digest = 2;
+}
+
+message DeleteOutcome {
+  repeated int32 deleted_entry_ids = 1;
+  int32 failed_count = 2;
+  bool is_permanent = 3;
+  repeated PdmItemErrorMsg item_errors = 4;
+}
+
+message DeleteOperationEvent {
+  oneof payload {
+    ProgressEvent progress = 1;
+    DeleteOutcome outcome = 2;
+  }
+}
+
+message PlanRestoreRequest {
+  repeated int32 entry_ids = 1;
+  optional int32 directory_id = 2;
+  bool recursive = 3;
+}
+
+message RestorePlan {
+  string plan_digest = 1;
+  repeated int32 restorable_entry_ids = 2;
+  optional int32 directory_id = 3;
+  bool recursive = 4;
+}
+
+message ExecuteRestoreRequest {
+  repeated int32 entry_ids = 1;
+  optional int32 directory_id = 2;
+  bool recursive = 3;
+  string expected_plan_digest = 4;
+}
+
+message RestoreOutcome {
+  repeated int32 restored_entry_ids = 1;
+  int32 failed_count = 2;
+  repeated PdmItemErrorMsg item_errors = 3;
+}
+
+message RestoreOperationEvent {
+  oneof payload {
+    ProgressEvent progress = 1;
+    RestoreOutcome outcome = 2;
+  }
+}
+
+message PlanPermanentDeleteRequest {
+  repeated int32 entry_ids = 1;
+}
+
+message PermanentDeletePlan {
+  string plan_digest = 1;
+  repeated int32 target_entry_ids = 2;
+  bool requires_admin = 3;
+  bool current_user_is_admin = 4;
+}
+
+message ExecutePermanentDeleteRequest {
+  repeated int32 entry_ids = 1;
+  bool confirm_permanent_deletion = 2;
+  string expected_plan_digest = 3;
+}
+
+enum DownloadTargetKindProto {
+  DOWNLOAD_TARGET_KIND_TEMP_FOLDER = 0;
+  DOWNLOAD_TARGET_KIND_WORKING_FOLDER = 1;
+}
+
+enum FileConflictResolutionProto {
+  FILE_CONFLICT_RESOLUTION_OVERWRITE = 0;
+  FILE_CONFLICT_RESOLUTION_FAIL = 1;
+  FILE_CONFLICT_RESOLUTION_SKIP = 2;
+}
+
+message PlanVersionDownloadRequest {
+  repeated int32 version_ids = 1;
+  DownloadTargetKindProto target = 2;
+}
+
+message VersionDownloadPlan {
+  string plan_digest = 1;
+  repeated int32 version_ids = 2;
+  DownloadTargetKindProto target = 3;
+  repeated string target_paths = 4;
+  repeated string existing_conflicts = 5;
+  int64 estimated_bytes = 6;
+}
+
+message ExecuteDownloadVersionsRequest {
+  repeated int32 version_ids = 1;
+  DownloadTargetKindProto target = 2;
+  FileConflictResolutionProto conflict_resolution = 3;
+  string expected_plan_digest = 4;
+}
+
+message PreviewChunk {
+  int32 version_id = 1;
+  bytes data = 2;
+}
+
+message PreviewUploadOutcome {
+  int32 version_id = 1;
+  bool uploaded = 2;
+  int32 byte_length = 3;
+}
+
+// --- Events & Dependency Graph ---
+
+message EventFilter {
+  repeated string kinds = 1;
+  optional int64 after_sequence = 2;
+}
+
+message DomainEvent {
+  int64 sequence = 1;
+  int64 timestamp_unix_ms = 2;
+  string kind = 3;
+  string call_id = 4;
+  string operation_id = 5;
+  string operation_name = 6;
+  string caller_id = 7;
+  repeated string changed_paths = 8;
+  optional bool is_locked = 9;
+  string message = 10;
+}
+
+enum GraphDirectionProto {
+  GRAPH_DIRECTION_BOTH = 0;
+  GRAPH_DIRECTION_CHILDREN = 1;
+  GRAPH_DIRECTION_PARENTS = 2;
+}
+
+message DependencyGraphRequest {
+  repeated int32 entry_ids = 1;
+  GraphDirectionProto direction = 2;
+}
+
+message GraphNodeMsg {
+  int32 id = 1;
+  string name = 2;
+  string ext = 3;
+  int64 size = 4;
+  string category = 5;
+  int32 version_id = 6;
+  bool deleted = 7;
+  bool checked_out = 8;
+  string path = 9;
+  string checkout_user = 10;
+  string type_name = 11;
+  string modified = 12;
+  int32 versions = 13;
+}
+
+message GraphEdgeMsg {
+  int32 parent = 1;
+  int32 child = 2;
+}
+
+message DependencyGraphReply {
+  repeated int32 roots = 1;
+  repeated GraphNodeMsg nodes = 2;
+  repeated GraphEdgeMsg edges = 3;
+  bool truncated = 4;
+}

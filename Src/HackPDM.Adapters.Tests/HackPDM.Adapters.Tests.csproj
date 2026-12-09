@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>HackPDM.Adapters.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="NetArchTest.eNhancedEdition" Version="1.4.5" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="HackPDM.Adapters.Common" />
+    <Using Include="HackPDM.Core.Application" />
+    <Using Include="HackPDM.Core.Configuration" />
+    <Using Include="HackPDM.Core.Contracts" />
+    <Using Include="HackPDM.Core.Odoo" />
+    <Using Include="HackPDM.Core.Primitives" />
+    <Using Include="HackPDM.Core.Services" />
+    <Using Include="HackPDM.Full.Graph" />
+    <Using Include="WyrmPDM.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
+    <ProjectReference Include="..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
+    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Common\HackPDM.Adapters.Common.csproj" />
+    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Api\HackPDM.Adapters.Api.csproj" />
+    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Mcp\HackPDM.Adapters.Mcp.csproj" />
+    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Rest\HackPDM.Adapters.Rest.csproj" />
+    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Grpc\HackPDM.Adapters.Grpc.csproj" />
+    <ProjectReference Include="..\Adapters\HackPDM.Adapters.GraphQl\HackPDM.Adapters.GraphQl.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>WyrmPDM.Sdk</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
+    <ProjectReference Include="..\..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
+    <ProjectReference Include="..\HackPDM.Adapters.Common\HackPDM.Adapters.Common.csproj" />
+  </ItemGroup>
+
+</Project>

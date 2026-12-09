@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>HackPDM.Adapters.GraphQl</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HotChocolate.AspNetCore" Version="15.1.22" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
+    <ProjectReference Include="..\..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
+    <ProjectReference Include="..\HackPDM.Adapters.Common\HackPDM.Adapters.Common.csproj" />
+  </ItemGroup>
+
+</Project>
