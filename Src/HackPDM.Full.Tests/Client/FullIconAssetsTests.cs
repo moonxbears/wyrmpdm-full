@@ -16,9 +16,9 @@ public sealed class FullIconAssetsTests
 		"indd", "index", "jpg", "ldb", "log", "m", "mdb", "ods", "odt", "pdf",
 		"png", "propdesc", "prtdot", "prtprp", "ps", "resx", "rpt", "settings", "sla", "sldasm",
 		"sldblk", "sldbomtbt", "slddrt", "slddrw", "sldedb", "sldedbold", "sldgtolfvt", "sldholtbt", "sldlfp", "sldmtnfvt",
-		"sldprt", "sldpuntbt", "sldrevtbt", "sldsffvt", "sldtbt", "sldweldfvt", "sldwldtbt", "sln", "suo", "svg",
-		"swp", "sym", "tbox", "tif", "ttf", "txt", "wxm", "wxmx", "x_b", "x_t",
-		"xls", "xlsx", "xml", "zip",
+		"sldprt", "sldpuntbt", "sldrevtbt", "sldsffvt", "sldtbt", "sldweldfvt", "sldwldtbt", "sln", "sqy", "suo",
+		"svg", "swp", "sym", "tbox", "tif", "ttf", "txt", "wxm", "wxmx", "x_b",
+		"x_t", "xls", "xlsx", "xml", "zip",
 	];
 
 	private static readonly string[] VaultDatabaseExtensions =
@@ -74,8 +74,8 @@ public sealed class FullIconAssetsTests
 		string[] fullIcons = Directory.GetFiles( Path.Combine( fullAssets, "Icons" ), "*.svg" );
 		string[] statusIcons = Directory.GetFiles( Path.Combine( kernelAssets, "StatusIcons" ), "*.svg" );
 
-		Assert.Equal( 85, kernelIcons.Length );
-		Assert.Equal( 139, fullIcons.Length );
+		Assert.Equal( 86, kernelIcons.Length );
+		Assert.Equal( 138, fullIcons.Length );
 		Assert.Equal( 10, statusIcons.Length );
 
 		HashSet<string> kernelNames = kernelIcons.Select( Path.GetFileName ).ToHashSet( StringComparer.OrdinalIgnoreCase )!;

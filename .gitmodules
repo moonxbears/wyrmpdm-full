@@ -1,3 +1,4 @@
 [submodule "deps/lite"]
 	path = deps/lite
-	url = https://github.com/moonxbears/wyrmpdm-lite.git
+	url = https://github.com/moonxbears/wyrmpdm.git
+	branch = wyrmpdm-lite

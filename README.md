@@ -2,7 +2,7 @@
 
 **Open-source, local-first Product Data Management (PDM) desktop client for CAD & Odoo — Full edition.**
 
-**HackPDM** (`wyrmpdm-full`) builds on [`wyrmpdm-lite`](https://github.com/moonxbears/wyrmpdm-lite) (consumed via the read-only `deps/lite` submodule) to deliver the full desktop experience (**WinUI 3** on Windows; **Uno Platform Skia Desktop** on Windows, Linux, and macOS), interactive dependency graph, Material 3 theme editor, accessibility & typography controls, Picture-in-Picture previews, and opt-in protocol adapters (`Src/Adapters/`).
+**HackPDM** (`wyrmpdm-full`) builds on [`wyrmpdm` (`wyrmpdm-lite` branch)](https://github.com/moonxbears/wyrmpdm/tree/wyrmpdm-lite) (consumed via the read-only `deps/lite` submodule) to deliver the full desktop experience (**WinUI 3** on Windows; **Uno Platform Skia Desktop** on Windows, Linux, and macOS), interactive dependency graph, Material 3 theme editor, accessibility & typography controls, Picture-in-Picture previews, and opt-in protocol adapters (`Src/Adapters/`).
 
 ---
 
@@ -11,7 +11,7 @@
 - **Shared Sealed Kernel (`deps/lite`):** Uses the exact same `HackPDM.Core`, `HackPDM.Presentation`, and `HackPDM.UI.Kernel` commit as HackPDM Lite (`IPdmWorkflowService`, `IPdmReadClient`, `IOdooReadOnlyGateway`), enforcing strict Odoo write parity.
 - **Interactive Dependency Graph (`HackPDM.Full.Graph`):** Inspect **Where Used** (parents) and **Dependents** (children) with Sugiyama layered graph layout and rasterized link rendering.
 - **Material 3 Themes & Typography (`HackPDM.Full.Theming`):** Customizable Material themes, four bundled font families (`Inter`, `IBMPlexSans`, `OpenSans`, `Barlow`), smooth scrolling, tree branch guides, Picture-in-Picture (`PipWindow`) preview, and Odoo file-type manager.
-- **Full Icon Set:** Combines Lite's 95 pinned database/status SVGs with 139 ecosystem & general SVGs (`234` SVGs total).
+- **Full Icon Set:** Combines Lite's 96 pinned database/status SVGs with 138 ecosystem & general SVGs (`234` SVGs total).
 - **Opt-In Automation & Protocol Adapters (`Src/Adapters/`):** `HackPDM.Adapters.AutomationBridge` for E2E testing (`-p:EnableAutomationAdapter=true`) and standalone adapter hosts in `HackPDM.Adapters.sln` with zero footprint in default desktop Release builds.
 
 ---
@@ -57,7 +57,7 @@ dotnet test Src/Adapters/HackPDM.Adapters.AutomationBridge.Tests/HackPDM.Adapter
 
 ## Repository Structure
 
-- `deps/lite/` — Read-only git submodule pointing to `moonxbears/wyrmpdm-lite` (never patched in-place).
+- `deps/lite/` — Read-only git submodule pointing to `moonxbears/wyrmpdm` (`wyrmpdm-lite` branch, never patched in-place).
 - `Src/HackPDM.Full.Graph/` — Pure `.NET 10` dependency graph layout, rasterizer, and `IOdooReadOnlyGateway` loader.
 - `Src/HackPDM.Full.Theming/` — Pure `.NET 10` Material 3 role palette & theme presets.
 - `Src/HackPDM.Full.Presentation/` — Pure `.NET 10` Full presentation rules & view-models.

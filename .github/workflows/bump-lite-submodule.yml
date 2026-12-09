@@ -20,13 +20,13 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Advance deps/lite to latest origin/main
+      - name: Advance deps/lite to latest origin/wyrmpdm-lite
         shell: bash
         run: |
           set -euo pipefail
           OLD_SHA="$(git -C deps/lite rev-parse --short HEAD)"
-          git -C deps/lite fetch origin main --tags
-          TARGET="${{ github.event.client_payload.sha || 'origin/main' }}"
+          git -C deps/lite fetch origin wyrmpdm-lite --tags
+          TARGET="${{ github.event.client_payload.sha || 'origin/wyrmpdm-lite' }}"
           git -C deps/lite checkout "$TARGET"
           NEW_SHA="$(git -C deps/lite rev-parse --short HEAD)"
           echo "OLD_SHA=$OLD_SHA" >> "$GITHUB_ENV"
