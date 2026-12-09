@@ -18,6 +18,7 @@ public class AutomationRegistryHardeningTests
 	[InlineData( "pdm.delete", """{"entry_ids":[1]}""" )]
 	[InlineData( "pdm.permanent_delete", """{"entry_ids":[1]}""" )]
 	[InlineData( "pdm.download_versions", """{"version_ids":[1]}""" )]
+	[InlineData( "settings.set", """{"key":"k","value":"v"}""" )]
 	public async Task Policy_AllowDestructiveFalse_RefusesDestructiveCommands( string command, string argsJson )
 	{
 		AutomationRegistry registry = AutomationTestKit.CreatePdmRegistry( allowDestructive: false );
@@ -61,5 +62,56 @@ public class AutomationRegistryHardeningTests
 		AutomationResult r2 = await registry.InvokeErrorAsync(
 			"test.internal_cancel_throw", "{}", AutomationErrorCodes.Cancelled );
 		Assert.Equal( "internal abort", r2.ErrorMessage );
+	}
+
+	[Fact]
+	public async Task Policy_AllowDestructiveFalse_RefusesSettingsSet_WithoutMutatingSettings()
+	{
+		InMemorySettingsProvider settings = new();
+		settings.Set( "k", "before" );
+		AutomationRegistry registry = AutomationTestKit.CreatePdmRegistry(
+			new PdmAutomationServices
+			{
+				Workflow = static () => new FakeWorkflowService().Service,
+				Reads = new FakeReadClient().Service,
+				Session = new DefaultPdmSessionContext(),
+				Settings = settings,
+			},
+			allowDestructive: false );
+
+		Assert.True( registry.TryGet( "settings.set", out IAutomationCommand cmd ) );
+		Assert.True( cmd.Info.IsDestructive );
+		await registry.InvokeErrorAsync( "settings.set", """{"key":"k","value":"after"}""", AutomationErrorCodes.Disabled );
+		Assert.Equal( "before", settings.Get<string>( "k" ) );
+	}
+
+	[Fact]
+	public async Task Policy_AllowDestructiveFalse_UndoCheckout_BlocksRevertLocalChanges_WithoutInvokingWorkflow()
+	{
+		FakeWorkflowService workflow = new();
+		int workflowCalls = 0;
+		AutomationRegistry registry = AutomationTestKit.CreatePdmRegistry(
+			new PdmAutomationServices
+			{
+				Workflow = () =>
+				{
+					Interlocked.Increment( ref workflowCalls );
+					return workflow.Service;
+				},
+				Reads = new FakeReadClient().Service,
+				Session = new DefaultPdmSessionContext(),
+			},
+			allowDestructive: false );
+
+		await registry.InvokeErrorAsync(
+			"pdm.undo_checkout",
+			"""{"entry_ids":[1],"revert_local_changes":true}""",
+			AutomationErrorCodes.Disabled );
+		Assert.Equal( 0, workflowCalls );
+		Assert.Empty( workflow.InvokedMethods );
+
+		await registry.InvokeOkAsync( "pdm.undo_checkout", """{"entry_ids":[1],"revert_local_changes":false}""" );
+		await registry.InvokeOkAsync( "pdm.undo_checkout", """{"entry_ids":[1]}""" );
+		Assert.Equal( 2, workflow.InvokedMethods.Count( static m => m == nameof( IPdmWorkflowService.ExecuteUnCheckoutAsync ) ) );
 	}
 }

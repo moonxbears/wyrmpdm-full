@@ -90,6 +90,7 @@ public sealed class AutomationException( string code, string message, object? da
 	public static AutomationException NotFound( string message ) => new( AutomationErrorCodes.NotFound, message );
 	public static AutomationException Invalid( string message ) => new( AutomationErrorCodes.InvalidArguments, message );
 	public static AutomationException Busy( string message ) => new( AutomationErrorCodes.Busy, message );
+	public static AutomationException Disabled( string message ) => new( AutomationErrorCodes.Disabled, message );
 	public static AutomationException UiUnavailable( string message ) => new( AutomationErrorCodes.UiUnavailable, message );
 	public static AutomationException NotLoggedIn( string message ) => new( AutomationErrorCodes.NotLoggedIn, message );
 	public static AutomationException ServerError( string message ) => new( AutomationErrorCodes.ServerError, message );

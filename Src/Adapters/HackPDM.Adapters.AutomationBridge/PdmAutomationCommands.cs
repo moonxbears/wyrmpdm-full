@@ -202,7 +202,8 @@ public static partial class PdmAutomationCommands
 		void EntryOp(
 			string name, string title, string description, string verb, string lockName,
 			Func<IPdmWorkflowService, AutomationArgs, IReadOnlyList<int>, CancellationToken, Task> op,
-			Action<SchemaBuilder>? extraSchema = null, AutomationHints? hints = null )
+			Action<SchemaBuilder>? extraSchema = null, AutomationHints? hints = null,
+			Action<AutomationArgs, AutomationContext>? preCheck = null )
 			=> pdm.Add( name, title, description,
 				s =>
 				{
@@ -215,6 +216,7 @@ public static partial class PdmAutomationCommands
 				async ( a, ctx, token ) =>
 				{
 					token.ThrowIfCancellationRequested();
+					preCheck?.Invoke( a, ctx );
 					IPdmWorkflowService wf = LockWorkflow( services, lockName );
 					IReadOnlyList<int> ids = await ResolveEntryIdsAsync( a, services, token ).ConfigureAwait( false );
 					return await RunOperationAsync(
@@ -274,7 +276,12 @@ public static partial class PdmAutomationCommands
 			},
 			static s => s.Booleans(
 				("include_dependencies", "Also release referenced dependency entries", false),
-				("revert_local_changes", "Overwrite uncommitted local changes with the server version", false) ) );
+				("revert_local_changes", "Overwrite uncommitted local changes with the server version", false) ),
+			preCheck: static ( a, ctx ) =>
+			{
+				if( !ctx.Registry.Policy.AllowDestructive && a.Bool( "revert_local_changes", false ) )
+					throw AutomationException.Disabled( "Reverting local uncommitted changes is denied under non-destructive policy." );
+			} );
 
 		pdm.Add( "commit", "Commit (check in)",
 			"Commits local files to the server as new versions.",

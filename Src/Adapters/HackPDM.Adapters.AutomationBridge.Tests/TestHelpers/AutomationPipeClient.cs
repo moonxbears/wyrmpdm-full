@@ -155,6 +155,7 @@ internal static class AutomationTestKit
 				Workflow = static () => new FakeWorkflowService().Service,
 				Reads = new FakeReadClient().Service,
 				Session = new DefaultPdmSessionContext(),
+				Settings = new InMemorySettingsProvider(),
 			} );
 		return registry;
 	}

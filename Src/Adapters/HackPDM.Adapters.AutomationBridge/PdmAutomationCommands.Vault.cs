@@ -363,7 +363,7 @@ public static partial class PdmAutomationCommands
 							NamePattern: string.IsNullOrEmpty( fileName ) ? null : fileName,
 							PropertyName: singleProp?.Name,
 							PropertyValue: singleProp?.Value,
-							PropertyOperator: singleProp?.Comparer.ToString().ToLowerInvariant() ?? "ilike",
+							PropertyOperator: singleProp is not null ? singleProp.Comparer.ToOdoo() : "ilike",
 							IncludeDeleted: deleted,
 							Limit: maxResults ),
 						token ).ConfigureAwait( false ) );
@@ -499,7 +499,7 @@ public static partial class PdmAutomationCommands
 					using IDisposable lease = services.Workflow().OperationLock.AcquireOrThrow( "Save Settings" );
 					settings.Set( key, value );
 					return new { key, written = true };
-				}, AutomationHints.Idempotent );
+				}, AutomationHints.Idempotent | AutomationHints.Destructive );
 		}
 
 		r.Group( "logs", Read ).Add( "tail", "Read the client log",

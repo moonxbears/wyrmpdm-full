@@ -296,6 +296,88 @@ public sealed class McpAdapterTests
 		await host.DisposeAsync();
 	}
 
+	[Fact]
+	public async Task HeadlessSafeDefault_BlocksDestructiveWorkflowFlags_WithoutInvokingWorkflowService()
+	{
+		FakeSessionContext session = new( PdmExecutionPolicy.HeadlessSafeDefault );
+		ProgressFakeWorkflowService workflow = new();
+		PdmAdapterHost host = new PdmAdapterHostBuilder()
+			.WithPolicy( PdmExecutionPolicy.HeadlessSafeDefault )
+			.WithSessionContext( session )
+			.WithReadClient( new ProgressFakeReadClient() )
+			.WithWorkflowService( workflow )
+			.WithGraphService( new FakeDependencyGraphService() )
+			.WithLocalFileWatcher( new NoOpWatcher() )
+			.Build();
+
+		await using InMemoryMcpPair pair = await InMemoryMcpPair.CreateAsync( host, PdmExecutionPolicy.HeadlessSafeDefault );
+
+		CallToolResult getLatestDenied = await pair.Client.CallToolAsync(
+			"pdm_execute_get_latest",
+			new Dictionary<string, object?>
+			{
+				[ "entryIds" ] = new[] { 1 },
+				[ "overwriteLocalModified" ] = true,
+			} );
+		Assert.True( getLatestDenied.IsError );
+		Assert.Contains( "policy_denied", ( (TextContentBlock)getLatestDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+		Assert.DoesNotContain( "pdm.execute_get_latest", workflow.InvokedOperations );
+
+		CallToolResult unCheckoutDenied = await pair.Client.CallToolAsync(
+			"pdm_execute_uncheckout",
+			new Dictionary<string, object?>
+			{
+				[ "entryIds" ] = new[] { 1 },
+				[ "revertLocalChanges" ] = true,
+			} );
+		Assert.True( unCheckoutDenied.IsError );
+		Assert.Contains( "policy_denied", ( (TextContentBlock)unCheckoutDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+		Assert.DoesNotContain( "pdm.execute_uncheckout", workflow.InvokedOperations );
+
+		CallToolResult downloadDenied = await pair.Client.CallToolAsync(
+			"pdm_execute_download_versions",
+			new Dictionary<string, object?>
+			{
+				[ "versionIds" ] = new[] { 55 },
+				[ "conflictResolution" ] = "Overwrite",
+			} );
+		Assert.True( downloadDenied.IsError );
+		Assert.Contains( "policy_denied", ( (TextContentBlock)downloadDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+		Assert.DoesNotContain( "pdm.execute_download_versions", workflow.InvokedOperations );
+
+		CallToolResult getLatestOk = await pair.Client.CallToolAsync(
+			"pdm_execute_get_latest",
+			new Dictionary<string, object?>
+			{
+				[ "entryIds" ] = new[] { 1 },
+				[ "overwriteLocalModified" ] = false,
+			} );
+		Assert.False( getLatestOk.IsError ?? false );
+		Assert.Contains( "pdm.execute_get_latest", workflow.InvokedOperations );
+
+		CallToolResult unCheckoutOk = await pair.Client.CallToolAsync(
+			"pdm_execute_uncheckout",
+			new Dictionary<string, object?>
+			{
+				[ "entryIds" ] = new[] { 1 },
+				[ "revertLocalChanges" ] = false,
+			} );
+		Assert.False( unCheckoutOk.IsError ?? false );
+		Assert.Contains( "pdm.execute_uncheckout", workflow.InvokedOperations );
+
+		CallToolResult downloadOk = await pair.Client.CallToolAsync(
+			"pdm_execute_download_versions",
+			new Dictionary<string, object?>
+			{
+				[ "versionIds" ] = new[] { 55 },
+				[ "conflictResolution" ] = "Skip",
+			} );
+		Assert.False( downloadOk.IsError ?? false );
+		Assert.Contains( "pdm.execute_download_versions", workflow.InvokedOperations );
+
+		await host.DisposeAsync();
+	}
+
 	private sealed class InMemoryMcpPair : IAsyncDisposable
 	{
 		private readonly ServiceProvider _sp;
@@ -390,6 +472,7 @@ public sealed class McpAdapterTests
 	private sealed class ProgressFakeWorkflowService : IPdmWorkflowService
 	{
 		private readonly FakeWorkflowService _inner = new();
+		public IReadOnlyList<string> InvokedOperations => _inner.InvokedOperations;
 		public IPdmOperationLock OperationLock => _inner.OperationLock;
 		public bool HasActiveCommit => _inner.HasActiveCommit;
 		public Task<PdmResult<SessionStatusDto>> SignInAsync( SignInCommand command, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default ) => _inner.SignInAsync( command, progress, ct );

@@ -29,7 +29,8 @@ public sealed class AutomationOperationLockTests
 		PdmOperationLock opLock,
 		JsonFileSettingsProvider? settings = null,
 		FakeReadClient? reads = null,
-		Func<Func<Task>, Task<OperationOutcome>>? trackOperation = null )
+		Func<Func<Task>, Task<OperationOutcome>>? trackOperation = null,
+		IQuerySearch? search = null )
 	{
 		FakeWorkflowService workflow = new( operationLock: opLock );
 		EntryFileService entryFiles = new( opLock );
@@ -41,6 +42,7 @@ public sealed class AutomationOperationLockTests
 				Session = new DefaultPdmSessionContext(),
 				EntryFiles = entryFiles,
 				Settings = settings,
+				Search = search ?? new QuerySearch(),
 			}
 			: new()
 			{
@@ -49,6 +51,7 @@ public sealed class AutomationOperationLockTests
 				Session = new DefaultPdmSessionContext(),
 				EntryFiles = entryFiles,
 				Settings = settings,
+				Search = search ?? new QuerySearch(),
 				TrackOperation = trackOperation,
 			};
 		return AutomationTestKit.CreatePdmRegistry( services );
@@ -171,5 +174,51 @@ public sealed class AutomationOperationLockTests
 		SearchEntriesQuery deletedQuery = Assert.Single( queries );
 		Assert.True( deletedQuery.IncludeDeleted );
 		Assert.Equal( "retired_part", deletedQuery.NamePattern );
+	}
+
+	[Theory]
+	[InlineData( nameof( Operators.Equal ), "=" )]
+	[InlineData( nameof( Operators.NotILike ), "not ilike" )]
+	[InlineData( nameof( Operators.GreaterThanOrEqual ), ">=" )]
+	[InlineData( nameof( Operators.ILike ), "ilike" )]
+	public async Task SearchEntries_PropertyFilter_ForwardsOdooOperatorsViaToOdoo( string operatorName, string expectedOdooOperator )
+	{
+		List<SearchEntriesQuery> queries = [];
+		FakeReadClient reads = new()
+		{
+			SearchHandler = q =>
+			{
+				queries.Add( q );
+				return new SearchResultsDto(
+					[ new SearchResultItemDto( 101, 1, "bracket.sldprt", "root / bracket.sldprt", 1, 0, "root", null, null, false ) ],
+					1,
+					false );
+			},
+		};
+		FakeQuerySearch search = new( new SearchPropertiesRow
+		{
+			ID = 10,
+			Name = "Material",
+			IsTextOrDate = true,
+		} );
+		AutomationRegistry registry = CreateRegistry( new PdmOperationLock(), reads: reads, search: search );
+
+		JsonNode result = await registry.InvokeOkAsync(
+			"search.entries",
+			$$"""{"properties":[{"property_id":10,"operator":"{{operatorName}}","value":"Steel"}]}""" );
+
+		Assert.Single( result.AsArray() );
+		SearchEntriesQuery query = Assert.Single( queries );
+		Assert.Equal( "Material", query.PropertyName );
+		Assert.Equal( "Steel", query.PropertyValue );
+		Assert.Equal( expectedOdooOperator, query.PropertyOperator );
+	}
+
+	private sealed class FakeQuerySearch( params SearchPropertiesRow[] properties ) : IQuerySearch
+	{
+		public Task<List<SearchRow>> SearchAsync( EntrySearchQuery query, CancellationToken token = default )
+			=> Task.FromResult<List<SearchRow>>( [] );
+		public IEnumerable<SearchPropertiesRow> GetSearchableProperties() => properties;
+		public IReadOnlyList<string> TreeSegmentsBelowRoot( SearchRow row ) => [];
 	}
 }

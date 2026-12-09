@@ -238,13 +238,70 @@ public sealed class RestAdapterTests
 		Assert.True( paths.TryGetProperty( "/api/v1/graph/dependencies", out _ ) );
 	}
 
+	[Fact]
+	public async Task HeadlessSafeDefault_BlocksDestructiveWorkflowFlags_AndAllowsNonDestructive()
+	{
+		FakeSessionContext session = new( PdmExecutionPolicy.HeadlessSafeDefault );
+		RestFakeWorkflowService workflow = new();
+		PdmAdapterHost host = CreateHost( session: session, workflow: workflow );
+		await using InMemoryRestHarness harness = await InMemoryRestHarness.CreateAsync( host );
+
+		InMemoryHttpResponse getLatestDenied = await harness.SendAsync(
+			"POST",
+			"/api/v1/workflows/get-latest/execute",
+			bodyJson: """{"entryIds":[1],"overwriteLocalModified":true}""" );
+		Assert.Equal( 403, getLatestDenied.StatusCode );
+		Assert.Contains( "policy-denied", getLatestDenied.BodyText, StringComparison.Ordinal );
+		Assert.DoesNotContain( "pdm.execute_get_latest", workflow.InvokedOperations );
+
+		InMemoryHttpResponse unCheckoutDenied = await harness.SendAsync(
+			"POST",
+			"/api/v1/workflows/uncheckout/execute",
+			bodyJson: """{"entryIds":[1],"revertLocalChanges":true}""" );
+		Assert.Equal( 403, unCheckoutDenied.StatusCode );
+		Assert.Contains( "policy-denied", unCheckoutDenied.BodyText, StringComparison.Ordinal );
+		Assert.DoesNotContain( "pdm.execute_uncheckout", workflow.InvokedOperations );
+
+		InMemoryHttpResponse downloadDenied = await harness.SendAsync(
+			"POST",
+			"/api/v1/workflows/download-versions/execute",
+			bodyJson: """{"versionIds":[55],"conflictResolution":"Overwrite"}""" );
+		Assert.Equal( 403, downloadDenied.StatusCode );
+		Assert.Contains( "policy-denied", downloadDenied.BodyText, StringComparison.Ordinal );
+		Assert.DoesNotContain( "pdm.execute_download_versions", workflow.InvokedOperations );
+
+		InMemoryHttpResponse getLatestOk = await harness.SendAsync(
+			"POST",
+			"/api/v1/workflows/get-latest/execute",
+			queryString: "?wait=true",
+			bodyJson: """{"entryIds":[1],"overwriteLocalModified":false}""" );
+		Assert.Equal( 200, getLatestOk.StatusCode );
+		Assert.Contains( "pdm.execute_get_latest", workflow.InvokedOperations );
+
+		InMemoryHttpResponse unCheckoutOk = await harness.SendAsync(
+			"POST",
+			"/api/v1/workflows/uncheckout/execute",
+			queryString: "?wait=true",
+			bodyJson: """{"entryIds":[1],"revertLocalChanges":false}""" );
+		Assert.Equal( 200, unCheckoutOk.StatusCode );
+		Assert.Contains( "pdm.execute_uncheckout", workflow.InvokedOperations );
+
+		InMemoryHttpResponse downloadOk = await harness.SendAsync(
+			"POST",
+			"/api/v1/workflows/download-versions/execute",
+			queryString: "?wait=true",
+			bodyJson: """{"versionIds":[55],"conflictResolution":"Skip"}""" );
+		Assert.Equal( 200, downloadOk.StatusCode );
+		Assert.Contains( "pdm.execute_download_versions", workflow.InvokedOperations );
+	}
+
 	private static PdmAdapterHost CreateHost(
 		FakeSessionContext? session = null,
 		IPdmReadClient? reads = null,
 		IPdmWorkflowService? workflow = null )
 	{
 		return new PdmAdapterHostBuilder()
-			.WithPolicy( PdmExecutionPolicy.DesktopDefault )
+			.WithPolicy( session?.Policy ?? PdmExecutionPolicy.DesktopDefault )
 			.WithSessionContext( session ?? new FakeSessionContext( PdmExecutionPolicy.DesktopDefault ) )
 			.WithReadClient( reads ?? new RestFakeReadClient() )
 			.WithWorkflowService( workflow ?? new RestFakeWorkflowService() )
@@ -450,6 +507,7 @@ public sealed class RestAdapterTests
 	private sealed class RestFakeWorkflowService : IPdmWorkflowService
 	{
 		private readonly FakeWorkflowService _inner = new();
+		public IReadOnlyList<string> InvokedOperations => _inner.InvokedOperations;
 		public int DelayBeforeCompleteMs { get; set; }
 		public PdmError? NextCheckoutError { get; set; }
 

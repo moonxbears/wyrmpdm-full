@@ -172,6 +172,8 @@ internal class WorkflowDispatchProxy : System.Reflection.DispatchProxy
 	protected override object? Invoke( System.Reflection.MethodInfo? targetMethod, object?[]? args )
 	{
 		string name = targetMethod!.Name;
+		if( !name.StartsWith( "get_", StringComparison.Ordinal ) )
+			State.InvokedMethods.Add( name );
 		if( name == "get_OperationLock" )
 			return State.OperationLock;
 		if( name == "get_HasActiveCommit" )
@@ -220,6 +222,7 @@ internal sealed class FakeWorkflowService
 	public bool ThrowInternalCancel { get; set; }
 	public TaskCompletionSource Entered { get; } = TestKit.Tcs();
 	public TaskCompletionSource Gate { get; } = TestKit.Tcs();
+	public List<string> InvokedMethods { get; } = [];
 	public IPdmWorkflowService Service { get; }
 
 	public FakeWorkflowService( bool waitOnGate = false, PdmOperationLock? operationLock = null )
