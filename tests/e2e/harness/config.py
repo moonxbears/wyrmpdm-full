@@ -15,14 +15,37 @@ FORBIDDEN_MANAGED_PORTS = frozenset({8069, 5432})
 DEFAULT_ODOO_PORT = 28069
 DEFAULT_ODOO_URL = f"http://127.0.0.1:{DEFAULT_ODOO_PORT}"
 
+_PLACEHOLDER_DIGEST = "@sha256:" + ("0" * 64)
+
 _ENV_STR_DEFAULTS = (
     ("db_name", "HACKPDM_E2E_DB", "e2e_hackpdm"),
     ("admin_login", "HACKPDM_E2E_ADMIN_LOGIN", "admin"),
     ("admin_password", "HACKPDM_E2E_ADMIN_PASSWORD", "admin"),
     ("container_prefix", "HACKPDM_E2E_CONTAINER_PREFIX", "e2e_hackpdm"),
-    ("odoo_image", "HACKPDM_E2E_ODOO_IMAGE", "hackpdm-odoo:16.0"),
     ("pg_image", "HACKPDM_E2E_PG_IMAGE", "postgres:15"),
 )
+
+
+def resolve_default_odoo_image(repo_root: Path, environ: Mapping[str, str] | None = None) -> str:
+    """Resolve Odoo OCI image from env override, .github/odoo-image.env, or local tag."""
+    env = os.environ if environ is None else environ
+    explicit = env.get("HACKPDM_E2E_ODOO_IMAGE") or env.get("HACKPDM_ODOO_IMAGE")
+    if explicit and explicit.strip():
+        return explicit.strip()
+
+    env_file = Path(repo_root) / ".github" / "odoo-image.env"
+    if env_file.is_file():
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            if key.strip() == "ODOO_IMAGE_REF" and val.strip():
+                ref = val.strip().strip("'\"")
+                if ref.endswith(_PLACEHOLDER_DIGEST):
+                    return f"{ref[:-len(_PLACEHOLDER_DIGEST)]}-ci"
+                return ref
+    return "hackpdm-odoo:16.0-local"
 _ENV_BOOL_FIELDS = (
     ("headless_ok", "HACKPDM_E2E_HEADLESS_OK"),
     ("skip_client_build", "HACKPDM_E2E_SKIP_CLIENT_BUILD"),
@@ -70,7 +93,7 @@ class E2EConfig:
     skip_client_build: bool = False
     keep_stack: bool = False
     baseline_mode: bool = False
-    odoo_image: str = "hackpdm-odoo:16.0"
+    odoo_image: str = "hackpdm-odoo:16.0-local"
     pg_image: str = "postgres:15"
     external_odoo: bool = False
     build_odoo_image: bool = False
@@ -143,8 +166,9 @@ class E2EConfig:
         odoo_port = int(environ.get("HACKPDM_E2E_ODOO_PORT", str(DEFAULT_ODOO_PORT)))
         env_odoo_url = environ.get("HACKPDM_E2E_ODOO_URL")
 
+        repo_root = Path(environ.get("HACKPDM_E2E_REPO_ROOT") or detect_repo_root()).resolve()
         cfg: dict[str, Any] = {
-            "repo_root": Path(environ.get("HACKPDM_E2E_REPO_ROOT") or detect_repo_root()).resolve(),
+            "repo_root": repo_root,
             "odoo_port": odoo_port,
             "external_odoo": bool(env_odoo_url),
             "odoo_url": env_odoo_url or f"http://127.0.0.1:{odoo_port}",
@@ -152,6 +176,7 @@ class E2EConfig:
             "client_bin": _optional_path(environ.get("HACKPDM_E2E_CLIENT_BIN")),
             "client_csproj": _optional_path(environ.get("HACKPDM_E2E_CLIENT_CSPROJ")),
             "display": environ.get("DISPLAY"),
+            "odoo_image": resolve_default_odoo_image(repo_root, environ),
             **{attr: environ.get(env_key, default) for attr, env_key, default in _ENV_STR_DEFAULTS},
             **{attr: _parse_bool(environ.get(env_key), False) for attr, env_key in _ENV_BOOL_FIELDS},
         }

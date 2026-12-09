@@ -1,27 +1,27 @@
 name: Odoo integration
 
-# Spins up PostgreSQL 15 + Odoo 16.0, installs the hackpdm addon, runs
-# HackPDM.Full.Tests against it, launches HackPDM Full under Xvfb in smoke-test
-# mode, and runs the E2E client suite with EnableAutomationAdapter=true.
+# Pulls the pinned wyrmpdm-odoo OCI image (defined in .github/odoo-image.env) alongside
+# PostgreSQL 15, runs HackPDM.Full.Tests against it, launches HackPDM under Xvfb in
+# smoke-test mode, and runs the E2E client suite with EnableAutomationAdapter=true.
 
 on:
   push:
     paths:
-      - "Odoo/**"
       - "Src/**"
       - "deps/lite"
       - "tests/e2e/**"
       - "global.json"
       - "Directory.Build.props"
+      - ".github/odoo-image.env"
       - ".github/workflows/odoo-integration.yml"
   pull_request:
     paths:
-      - "Odoo/**"
       - "Src/**"
       - "deps/lite"
       - "tests/e2e/**"
       - "global.json"
       - "Directory.Build.props"
+      - ".github/odoo-image.env"
       - ".github/workflows/odoo-integration.yml"
   workflow_dispatch:
 
@@ -50,7 +50,6 @@ jobs:
           --health-retries 20
 
     env:
-      ODOO_IMAGE: hackpdm-odoo:16.0
       ODOO_DB: hackpdm_ci
       ODOO_URL: http://localhost:8069
       ODOO_USER: admin
@@ -64,36 +63,37 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build Odoo 16.0 image with addon dependencies
-        run: docker build -t "$ODOO_IMAGE" Odoo/ci
+      - name: Resolve pinned wyrmpdm-odoo CI image
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source .github/odoo-image.env
+          set +a
+          if [[ "$ODOO_IMAGE_REF" == *"@sha256:0000000000000000000000000000000000000000000000000000000000000000" ]]; then
+            RESOLVED="${ODOO_IMAGE_REF%@sha256:*}-ci"
+          else
+            RESOLVED="$ODOO_IMAGE_REF"
+          fi
+          echo "ODOO_IMAGE=${RESOLVED}" >> "$GITHUB_ENV"
+          echo "Using Odoo image: ${RESOLVED}"
+          docker pull "${RESOLVED}"
 
-      - name: Create database and install hackpdm addon
+      - name: Create database and install baked hackpdm addon
         run: |
           docker run --rm --network host \
             -e HOST=localhost -e USER=odoo -e PASSWORD=odoo \
-            -v "$GITHUB_WORKSPACE/Odoo/addons:/mnt/extra-addons:ro" \
             "$ODOO_IMAGE" \
             odoo -d "$ODOO_DB" -i hackpdm --without-demo=all --stop-after-init
           state=$(psql -h localhost -U odoo -d "$ODOO_DB" -tAc "select state from ir_module_module where name = 'hackpdm'")
           echo "hackpdm module state: $state"
           test "$state" = "installed"
 
-      - name: Run hackpdm addon server tests
-        run: |
-          docker run --rm --network host \
-            -e HOST=localhost -e USER=odoo -e PASSWORD=odoo \
-            -v "$GITHUB_WORKSPACE/Odoo/addons:/mnt/extra-addons:ro" \
-            "$ODOO_IMAGE" \
-            odoo -d "${ODOO_DB}_tests" -i hackpdm --without-demo=all --test-enable --test-tags /hackpdm --stop-after-init 2>&1 | tee odoo-tests.log
-          test "${PIPESTATUS[0]}" -eq 0
-          for suite in TestSafeguards TestServerFunctions; do grep -q "Starting $suite" odoo-tests.log; done
-
       - name: Start Odoo server
         id: odoo
         run: |
           docker run -d --name odoo --network host \
             -e HOST=localhost -e USER=odoo -e PASSWORD=odoo \
-            -v "$GITHUB_WORKSPACE/Odoo/addons:/mnt/extra-addons:ro" \
             "$ODOO_IMAGE" \
             odoo -d "$ODOO_DB" --db-filter="^${ODOO_DB}\$"
           for i in $(seq 1 60); do
@@ -104,8 +104,10 @@ jobs:
           done
           echo "Odoo did not become healthy"; docker logs odoo; exit 1
 
-      - name: Seed client test data
-        run: python3 Odoo/ci/seed_smoke_data.py "$ODOO_URL" "$ODOO_DB" "$ODOO_USER" "$ODOO_PASSWORD"
+      - name: Seed client test data from image
+        run: |
+          docker run --rm --network host "$ODOO_IMAGE" \
+            python3 /opt/hackpdm/seed_smoke_data.py "$ODOO_URL" "$ODOO_DB" "$ODOO_USER" "$ODOO_PASSWORD"
 
       - uses: actions/setup-dotnet@v4
         with:

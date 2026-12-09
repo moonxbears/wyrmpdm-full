@@ -86,8 +86,12 @@ jobs:
           esac
 
           echo "Rolling out HackPDM ${VERSION} (rule: '${VERSION_RULE}')"
-          python3 Odoo/deploy/publish_client_release.py \
+          python3 .github/scripts/publish_client_release.py \
             "${VERSION_RULE}" \
             "${DOWNLOAD_URL}" \
             "${SHA256}" \
-            --latest-version "${VERSION}"
+            --edition full \
+            --rid win-x64 \
+            --latest-version "${VERSION}" \
+            --release-notes-url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --update-legacy-scalars

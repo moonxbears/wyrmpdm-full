@@ -42,7 +42,7 @@ from tests.e2e.harness.seed_e2e import seed_vault  # noqa: E402
 
 
 _CLI_ARG_SPECS: tuple[tuple[str, dict[str, Any]], ...] = (
-    ("--suite", {"choices": ("all", "security", "client", "self-check"), "default": "all",
+    ("--suite", {"choices": ("all", "client", "self-check"), "default": "all",
                  "help": "Test suite to run (default: all)"}),
     ("--tier", {"default": "all",
                 "help": "Tier filter: 1, 2, 3, 4, comma-separated (e.g. 1,2), or all (default: all)"}),
@@ -383,7 +383,7 @@ def _run_unittest_suites(
 ) -> E2ESuiteReport:
     e2e_root = config.repo_root / "tests" / "e2e"
     registry = TestRegistry()
-    for subdir in ("security", "client"):
+    for subdir in ("client",):
         if suite_name in ("all", subdir):
             registry.discover(e2e_root / subdir, top_level_dir=config.repo_root)
 

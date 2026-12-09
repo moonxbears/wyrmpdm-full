@@ -36,7 +36,7 @@ class EphemeralOdooStack:
     Invariants enforced:
     - Container and network names always start with ``e2e_``.
     - Host port ``8069`` and Postgres port ``5432`` are never published on the host.
-    - Only ``Odoo/addons/hackpdm`` is bind-mounted (read-only) into the Odoo container.
+    - Uses the pre-baked ``wyrmpdm-odoo`` OCI image (no in-repo ``Odoo/`` bind-mount).
     - ``atexit`` and ``SIGINT``/``SIGTERM`` clean up containers and networks unless ``keep_stack=True``.
     """
 
@@ -80,21 +80,12 @@ class EphemeralOdooStack:
         if not self.config.keep_stack:
             self.stop()
 
-    @property
-    def addon_host_dir(self) -> Path:
-        return self.config.repo_root / "Odoo" / "addons" / "hackpdm"
-
-    @property
-    def _addon_mount_spec(self) -> str:
-        return f"{self.addon_host_dir}:/mnt/extra-addons/hackpdm:ro"
-
     def _odoo_container_base_args(self) -> list[str]:
         return [
             "--network", self.net_name,
             "-e", f"HOST={self.pg_name}",
             "-e", "USER=odoo",
             "-e", "PASSWORD=odoo",
-            "-v", self._addon_mount_spec,
         ]
 
     def _run_docker(
@@ -124,9 +115,22 @@ class EphemeralOdooStack:
         """Verify Docker daemon reachability and ensure Odoo/Postgres images exist."""
         self._run_docker(["info"], timeout=15.0)
         inspect_odoo = self._run_docker(["image", "inspect", self.config.odoo_image], check=False, timeout=15.0)
-        if inspect_odoo.returncode != 0 or self.config.build_odoo_image:
-            dockerfile_dir = self.config.repo_root / "Odoo" / "ci"
-            self._run_docker(["build", "-t", self.config.odoo_image, str(dockerfile_dir)], timeout=600.0)
+        if inspect_odoo.returncode != 0:
+            if "/" in self.config.odoo_image:
+                try:
+                    self._run_docker(["pull", self.config.odoo_image], timeout=300.0)
+                except DockerStackError:
+                    local_fallback = "hackpdm-odoo:16.0-local"
+                    if self._run_docker(["image", "inspect", local_fallback], check=False, timeout=15.0).returncode == 0:
+                        self.config.odoo_image = local_fallback
+                    else:
+                        raise
+            else:
+                raise DockerStackError(
+                    f"Odoo image {self.config.odoo_image!r} was not found locally. "
+                    "Pull ODOO_IMAGE_REF from .github/odoo-image.env, set HACKPDM_ODOO_IMAGE, "
+                    "or build hackpdm-odoo:16.0-local from wyrmpdm-odoo/ci."
+                )
         inspect_pg = self._run_docker(["image", "inspect", self.config.pg_image], check=False, timeout=15.0)
         if inspect_pg.returncode != 0:
             self._run_docker(["pull", self.config.pg_image], timeout=300.0)
@@ -206,8 +210,6 @@ class EphemeralOdooStack:
     def start(self, wait_timeout: float = 120.0) -> "EphemeralOdooStack":
         """Create isolated network, start Postgres 15, initialize hackpdm DB, start Odoo 16."""
         self._assert_safe_names()
-        if not self.addon_host_dir.is_dir():
-            raise DockerStackError(f"HackPDM addon directory does not exist: {self.addon_host_dir}")
 
         self.config.artifacts_dir.mkdir(parents=True, exist_ok=True)
         self.ensure_images()
