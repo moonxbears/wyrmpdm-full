@@ -413,3 +413,6 @@ LATER_USE_READ.md
 
 # Smoke-test report written to the working directory by a local run (CI writes it under TestResults/)
 /smoke-report.json
+
+# Local optional checkout of wyrmpdm-odoo for unified multi-repo development
+/deps/odoo/
