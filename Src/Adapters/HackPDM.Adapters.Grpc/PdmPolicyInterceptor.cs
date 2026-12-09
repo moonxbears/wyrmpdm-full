@@ -194,6 +194,15 @@ public sealed class PdmPolicyInterceptor(
 			callId: callId );
 	}
 
+	public static PdmExecutionPolicy GetEffectivePolicy( ServerCallContext context, IPdmSessionContext session )
+	{
+		PdmCallContext callContext = context.UserState.TryGetValue( CallContextStateKey, out object? existing )
+			&& existing is PdmCallContext cc
+			? cc
+			: BuildCallContext( context );
+		return AdapterCallContextFactory.NarrowPolicy( session.Policy, callContext.NarrowedPolicy );
+	}
+
 	public static void EnsurePlanDigestIfRequired(
 		ServerCallContext context,
 		IPdmSessionContext session,

@@ -408,9 +408,9 @@ internal static class ProtoMappers
 
 	public static FileConflictResolution FromProto( FileConflictResolutionProto resolution ) => resolution switch
 	{
-		FileConflictResolutionProto.FileConflictResolutionFail => FileConflictResolution.Fail,
+		FileConflictResolutionProto.FileConflictResolutionOverwrite => FileConflictResolution.Overwrite,
 		FileConflictResolutionProto.FileConflictResolutionSkip => FileConflictResolution.Skip,
-		_ => FileConflictResolution.Overwrite,
+		_ => FileConflictResolution.Fail,
 	};
 
 	public static VersionDownloadPlan ToProto( VersionDownloadPlanDto dto )

@@ -123,7 +123,7 @@ public sealed record PlanVersionDownloadInput(
 public sealed record ExecuteDownloadVersionsInput(
 	IReadOnlyList<int> VersionIds,
 	DownloadTargetKind Target = DownloadTargetKind.TempFolder,
-	FileConflictResolution ConflictResolution = FileConflictResolution.Overwrite,
+	FileConflictResolution ConflictResolution = FileConflictResolution.Fail,
 	string? ExpectedPlanDigest = null );
 
 public sealed record UploadPreviewImageInput(

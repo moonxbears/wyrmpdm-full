@@ -74,7 +74,11 @@ public sealed class GraphQlPolicyAuthorizer(
 		};
 	}
 
-	public PdmResult Authorize( string operationName, string? expectedPlanDigest = null, PdmExecutionPolicy? overrideNarrowing = null )
+	public PdmResult Authorize(
+		string operationName,
+		string? expectedPlanDigest = null,
+		PdmExecutionPolicy? overrideNarrowing = null,
+		Func<PdmExecutionPolicy, PdmResult>? commandGuard = null )
 	{
 		if( !_catalog.TryGet( operationName, out OperationDescriptor descriptor ) )
 			throw new InvalidOperationException( $"Operation '{operationName}' is not registered in CompositeOperationCatalog." );
@@ -92,6 +96,13 @@ public sealed class GraphQlPolicyAuthorizer(
 			return PdmResult.Failure(
 				PdmErrorCode.PreconditionFailed,
 				$"Operation '{operationName}' requires expectedPlanDigest under the active execution policy." );
+		}
+
+		if( commandGuard is not null )
+		{
+			PdmResult guard = commandGuard( effective );
+			if( !guard.IsSuccess )
+				return guard;
 		}
 
 		return PdmResult.Success();

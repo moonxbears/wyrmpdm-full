@@ -125,6 +125,8 @@ public sealed class PdmWorkflowGrpcService(
 			OverwriteLocalModified: request.OverwriteLocalModified,
 			ExpectedPlanDigest: digest );
 
+		EnsureCommandAllowed( PdmPolicyCommandGuard.Validate( PdmPolicyInterceptor.GetEffectivePolicy( context, _session ), cmd ) );
+
 		return StreamOperationAsync(
 			( progress, ct ) => _workflow.ExecuteGetLatestAsync( cmd, progress, pause: null, ct ),
 			responseStream,
@@ -170,6 +172,8 @@ public sealed class PdmWorkflowGrpcService(
 			IncludeDependencies: request.HasIncludeDependencies ? request.IncludeDependencies : true,
 			RevertLocalChanges: request.RevertLocalChanges,
 			ExpectedPlanDigest: digest );
+
+		EnsureCommandAllowed( PdmPolicyCommandGuard.Validate( PdmPolicyInterceptor.GetEffectivePolicy( context, _session ), cmd ) );
 
 		return StreamOperationAsync(
 			( progress, ct ) => _workflow.ExecuteUnCheckoutAsync( cmd, progress, ct ),
@@ -281,6 +285,8 @@ public sealed class PdmWorkflowGrpcService(
 			ConflictResolution: ProtoMappers.FromProto( request.ConflictResolution ),
 			ExpectedPlanDigest: digest );
 
+		EnsureCommandAllowed( PdmPolicyCommandGuard.Validate( PdmPolicyInterceptor.GetEffectivePolicy( context, _session ), cmd ) );
+
 		return StreamOperationAsync(
 			( progress, ct ) => _workflow.ExecuteDownloadVersionsAsync( cmd, progress, pause: null, ct ),
 			responseStream,
@@ -355,6 +361,12 @@ public sealed class PdmWorkflowGrpcService(
 			context.CancellationToken ).ConfigureAwait( false );
 
 		return ProtoMappers.ToProto( GrpcErrorMapper.UnwrapOrThrow( result ) );
+	}
+
+	private static void EnsureCommandAllowed( PdmResult validation )
+	{
+		if( !validation.IsSuccess )
+			throw GrpcErrorMapper.ToRpcException( validation.Error! );
 	}
 
 	private static async Task StreamOperationAsync<TOutcome, TWireEvent>(

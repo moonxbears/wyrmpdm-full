@@ -86,6 +86,7 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 	{
 		ArgumentNullException.ThrowIfNull( command );
 		return GuardedAsync( "pdm.execute_get_latest", command.ExpectedPlanDigest,
+			effective => PdmPolicyCommandGuard.Validate( effective, command ),
 			() => _inner.ExecuteGetLatestAsync( command, progress, pause, ct ) );
 	}
 
@@ -115,6 +116,7 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 	{
 		ArgumentNullException.ThrowIfNull( command );
 		return GuardedAsync( "pdm.execute_uncheckout", command.ExpectedPlanDigest,
+			effective => PdmPolicyCommandGuard.Validate( effective, command ),
 			() => _inner.ExecuteUnCheckoutAsync( command, progress, ct ) );
 	}
 
@@ -187,6 +189,7 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 	{
 		ArgumentNullException.ThrowIfNull( command );
 		return GuardedAsync( "pdm.execute_download_versions", command.ExpectedPlanDigest,
+			effective => PdmPolicyCommandGuard.Validate( effective, command ),
 			() => _inner.ExecuteDownloadVersionsAsync( command, progress, pause, ct ) );
 	}
 
@@ -220,7 +223,10 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 
 	public Task WaitActiveCommitCleanupAsync( TimeSpan timeout ) => _inner.WaitActiveCommitCleanupAsync( timeout );
 
-	private PdmResult AuthorizeCore( string operationName, string? expectedPlanDigest )
+	private PdmResult AuthorizeCore(
+		string operationName,
+		string? expectedPlanDigest,
+		Func<PdmExecutionPolicy, PdmResult>? commandGuard = null )
 	{
 		OperationDescriptor descriptor = ResolveDescriptor( operationName );
 		PdmResult auth = _policyGate.Authorize( descriptor, CallContext, _session );
@@ -235,6 +241,13 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 			return PdmResult.Failure(
 				PdmErrorCode.PreconditionFailed,
 				$"Operation '{operationName}' requires ExpectedPlanDigest under the active execution policy." );
+		}
+
+		if( commandGuard is not null )
+		{
+			PdmResult guard = commandGuard( effective );
+			if( !guard.IsSuccess )
+				return guard;
 		}
 
 		return PdmResult.Success();
@@ -257,8 +270,15 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 		string operationName,
 		string? expectedPlanDigest,
 		Func<Task<PdmResult<T>>> execute )
+		=> GuardedAsync( operationName, expectedPlanDigest, commandGuard: null, execute );
+
+	private Task<PdmResult<T>> GuardedAsync<T>(
+		string operationName,
+		string? expectedPlanDigest,
+		Func<PdmExecutionPolicy, PdmResult>? commandGuard,
+		Func<Task<PdmResult<T>>> execute )
 	{
-		PdmResult auth = AuthorizeCore( operationName, expectedPlanDigest );
+		PdmResult auth = AuthorizeCore( operationName, expectedPlanDigest, commandGuard );
 		return auth.IsSuccess
 			? execute()
 			: Task.FromResult( PdmResult<T>.Failure( auth.Error! ) );

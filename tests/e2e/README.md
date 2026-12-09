@@ -1,21 +1,23 @@
 # HackPDM End-to-End (E2E) Test Harness
 
-Automated black-box and white-box E2E tests for **HackPDM**, exercising the full stack:
+Automated black-box and white-box E2E tests for **HackPDM Full (`wyrmpdm-full`)**, exercising the full stack against the pinned `wyrmpdm-odoo` OCI image:
 
 ```text
-PostgreSQL 15  <->  Odoo 16.0 (hackpdm)  <->  HackPDM Desktop Client (.NET 10 / Uno)
-    [Docker]             [Docker]                [Subprocess + AutomationBridge UDS]
+PostgreSQL 15  <->  Odoo 16.0 (wyrmpdm-odoo)  <->  HackPDM Full Desktop Client (.NET 10 / Uno)
+    [Docker]              [Docker]                      [Subprocess + AutomationBridge UDS]
 ```
+
+> **Note:** Server-side RBAC, record-rule, and RPC security tests live in the standalone **`wyrmpdm-odoo`** repository (`tests/e2e/security/`). This repository owns the Full desktop client & UI automation E2E suite (`tests/e2e/client/`) and harness self-check.
 
 ## Quick Start
 
 **Prerequisites:**
-- Docker Engine / Docker Desktop (for isolated PostgreSQL 15 + Odoo 16.0 containers)
+- Docker Engine / Docker Desktop (for isolated PostgreSQL 15 + `wyrmpdm-odoo` containers)
 - .NET 10 SDK (`global.json` pins `10.0.103`; needed unless `--skip-client-build` / `--client-bin` is passed)
 - Python 3.10+ (standard library only; no third-party pip packages required)
 - Linux headless environments: `xvfb-run` is checked when `DISPLAY` is unset; pass `--headless-ok` / `HACKPDM_E2E_HEADLESS_OK=1` to cleanly skip UI tests if neither X11 `DISPLAY` nor `xvfb-run` is available
 
-**Run the full suite:**
+**Run the full client E2E suite:**
 ```bash
 python3 tests/e2e/run_e2e.py
 ```
@@ -26,10 +28,7 @@ python3 tests/e2e/run_e2e.py
 # seeds fixtures, checks 4 RBAC roles, UDS framing, live client login/nav/snapshot, and Docker cleanup)
 python3 tests/e2e/run_e2e.py --suite self-check
 
-# Security / server RPC suite (E2E-M2: 63 tests across 4 modules)
-python3 tests/e2e/run_e2e.py --suite security
-
-# Desktop client & UI automation suite (E2E-M3: 88 tests across 7 modules)
+# Desktop client & UI automation suite (88 tests across 7 modules)
 python3 tests/e2e/run_e2e.py --suite client
 
 # Filter by tier (1, 2, 3, 4, comma-separated like 1,2, or all) and substring pattern
@@ -42,12 +41,13 @@ python3 tests/e2e/run_e2e.py --suite client --tier 1,2 --filter bridge
 
 | Option | Default | Description |
 |---|---|---|
-| `--suite {all,security,client,self-check}` | `all` | Which suite(s) to execute (`all` runs `security` + `client`). |
+| `--suite {all,client,self-check}` | `all` | Which suite(s) to execute (`all` runs `client`). |
 | `--tier TIER` | `all` | Tier filter: `1`, `2`, `3`, `4`, comma-separated (e.g. `1,2`), or `all`. |
 | `--odoo-url URL` | *(Docker stack)* | External Odoo base URL (skips ephemeral Docker lifecycle when set). |
 | `--odoo-port PORT` | `28069` | Host port for the isolated E2E Odoo container (**ports `8069` and `5432` are forbidden**). |
 | `--db NAME` | `e2e_hackpdm` | Target Odoo database name. |
-| `--skip-client-build` | `False` | Skip `dotnet build Src/HackPDM/HackPDM.csproj -f net10.0-desktop`. |
+| `--skip-client-build` | `False` | Skip `dotnet build` of the client project (with `-p:EnableAutomationAdapter=true`). |
+| `--client-csproj PATH` | `Src/HackPDM.Full/HackPDM.Full.csproj` | Path to client `.csproj` to build. |
 | `--client-bin PATH` | *(auto-discovered)* | Path to prebuilt `HackPDM.dll`. |
 | `--keep-stack` | `False` | Keep ephemeral `e2e_*` Docker containers running after exit. |
 | `--baseline-mode` | `False` | Mark report as pre-fix baseline mode (records failures transparently; still exits `1` unless `--allow-baseline-failures` is set). |
@@ -73,14 +73,15 @@ All `HACKPDM_E2E_*` settings can override defaults (CLI flags take precedence wh
 | `HACKPDM_E2E_ADMIN_PASSWORD` | `admin` | Odoo administrator password for E2E DB. |
 | `HACKPDM_E2E_CONTAINER_PREFIX` | `e2e_hackpdm` | Docker container/network prefix (must start with `e2e_`). |
 | `HACKPDM_E2E_ARTIFACTS_DIR` | `TestResults/e2e/<UTC_STAMP>` | Output folder for test runs and logs. |
+| `HACKPDM_E2E_CLIENT_CSPROJ` | `Src/HackPDM.Full/HackPDM.Full.csproj` | Client `.csproj` built with `-p:EnableAutomationAdapter=true`. |
 | `HACKPDM_E2E_CLIENT_BIN` | `""` | Prebuilt `HackPDM.dll` path. |
 | `HACKPDM_E2E_HEADLESS_OK` | `0` | `1`/`true` cleanly skips UI tests without X11 `DISPLAY` / `xvfb-run`. |
 | `HACKPDM_E2E_SKIP_CLIENT_BUILD` | `0` | `1`/`true` skips `dotnet build`. |
 | `HACKPDM_E2E_KEEP_STACK` | `0` | `1`/`true` keeps Docker containers alive after exit. |
 | `HACKPDM_E2E_BASELINE_MODE` | `0` | `1`/`true` enables baseline reporting mode. |
-| `HACKPDM_E2E_ODOO_IMAGE` | `hackpdm-odoo:16.0` | Docker image tag for Odoo E2E container (built from `Odoo/ci/Dockerfile`). |
+| `HACKPDM_E2E_ODOO_IMAGE` | From `.github/odoo-image.env` (fallback `hackpdm-odoo:16.0-local`) | Docker image ref for the `wyrmpdm-odoo` E2E container. |
 | `HACKPDM_E2E_PG_IMAGE` | `postgres:15` | PostgreSQL Docker image for E2E stack. |
-| `HACKPDM_E2E_BUILD_ODOO_IMAGE` | `0` | `1`/`true` forces rebuild of `HACKPDM_E2E_ODOO_IMAGE`. |
+| `HACKPDM_E2E_BUILD_ODOO_IMAGE` | `0` | `1`/`true` only applies if building a local `wyrmpdm-odoo` checkout context. |
 | `HACKPDM_E2E_PREFER_XVFB` | `0` | `1`/`true` prefers `xvfb-run` when launching headless Linux UI tests. |
 
 ---
@@ -88,19 +89,12 @@ All `HACKPDM_E2E_*` settings can override defaults (CLI flags take precedence wh
 ## Suite Architecture
 
 ### Harness (`tests/e2e/harness/`)
-- `config.py` — `E2EConfig` loader, path discovery, and container/port safety assertions (`validate_safety()`).
-- `docker_stack.py` — Isolated ephemeral Docker network, PostgreSQL 15, Odoo 16.0 container lifecycle, `hackpdm` DB bootstrap, and container log capture.
-- `odoo_rpc.py` — Lightweight stdlib JSON-RPC 2.0 client (`OdooJsonRpcClient`) for seeding, white-box RPC assertions, and negative security probes.
+- `config.py` — `E2EConfig` loader, path discovery, `.github/odoo-image.env` resolution, and container/port safety assertions (`validate_safety()`).
+- `docker_stack.py` — Isolated ephemeral Docker network, PostgreSQL 15, `wyrmpdm-odoo` 16.0 container lifecycle, `hackpdm` DB bootstrap, and container log capture.
+- `odoo_rpc.py` — Lightweight stdlib JSON-RPC 2.0 client (`OdooJsonRpcClient`) for seeding and white-box RPC assertions.
 - `seed_e2e.py` — Idempotent fixture seeding (admin, engineer, viewer users, nodes, categories, properties, types, initial directories/entries/versions, and release reviews).
-- `client_driver.py` — Builds/launches the `net10.0-desktop` client with `HACKPDM_AUTOMATION=1` and isolated workspace env vars (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `HACKPDM_CONFIG_DIR`, `HACKPDM_DATA_DIR`, `HACKPDM_CREDENTIAL_STORE=file`, `HACKPDM_AUTOMATION_PIPE`, `HACKPDM_X11_RENDERER=software`, `TMPDIR`), connects to `AutomationBridgeServer` over `AF_UNIX` NDJSON Unix Domain Socket (`unixSocketPath`), and provides high-level UI/workflow helpers + cleanup.
+- `client_driver.py` — Builds/launches `Src/HackPDM.Full/HackPDM.Full.csproj` (`net10.0-desktop`, `-p:EnableAutomationAdapter=true`) with `HACKPDM_AUTOMATION=1` and isolated workspace env vars (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `HACKPDM_CONFIG_DIR`, `HACKPDM_DATA_DIR`, `HACKPDM_CREDENTIAL_STORE=file`, `HACKPDM_AUTOMATION_PIPE`, `HACKPDM_X11_RENDERER=software`, `TMPDIR`), connects to `AutomationBridgeServer` over `AF_UNIX` NDJSON Unix Domain Socket (`unixSocketPath`), and provides high-level UI/workflow helpers + cleanup.
 - `reporting.py` — Console and structured JSON test result reporter.
-
-### Security Suite (`tests/e2e/security/`, E2E-M2 — 63 tests across 4 modules; T1: 19, T2: 33, T3: 7, T4: 4)
-- `_helpers.py` — Shared `SecurityContext`, `SecurityTestCase` base class, and `assert_rpc_fault` assertion helper.
-- `test_rbac_acls.py` (10 tests) — Verifies viewer vs. engineer vs. admin CRUD permissions across all 17 `hp.*` models and `res.users`.
-- `test_record_rules_and_guards.py` (17 tests) — Tests `ir.rule` ownership isolation (`hp.upload`, `hp.pdm.commit`, `hp.record.staged`), `hp_guard` domain/orderby/read_group traversal blocking (`_FORBIDDEN_TRAVERSAL_MODELS`, safe `res.users`/`ir.attachment` field allowlists), and cross-user protections.
-- `test_rpc_injection_and_input.py` (7 tests) — Fuzzes domains, dotted field paths, Windows reserved/illegal filenames (`check_name`), SQL/JSON-RPC malformed payloads, and negative upload offsets/checksums.
-- `test_server_rpcs_and_invariants.py` (29 tests) — Verifies server RPC invariants (`smart_read`, `fast_read`, `related_browse`, `get_children_directories_by_id`, `get_entries`, `get_all_entry_ids`, `last_available_directory`, `dependency_graph`, `checkout_entry`, `hp.upload` chunk lifecycle, `hp.pdm.commit.start_commit`, `hp.release.review.reviewer_decision`, `hp.entry.permanent_delete`, `hp.version.cleanup_filestore`, immutability, and MVCC concurrency).
 
 ### Client & UI Automation Suite (`tests/e2e/client/`, E2E-M3 — 88 tests across 7 modules; T1: 38, T2: 38, T3: 6, T4: 6)
 - `_helpers.py` — Shared `E2EContext`, `ClientE2ETestCase`, and `SharedClientTestCase` base classes for isolated vs. shared-client test runs.
@@ -112,29 +106,27 @@ All `HACKPDM_E2E_*` settings can override defaults (CLI flags take precedence wh
 - `test_pairwise_tier3.py` (6 tests) — Pairwise combinations of user roles, file types/sizes, offline/online modes, and vault states.
 - `test_scenarios_tier4.py` (6 tests) — Multi-user collaboration, assembly dependency propagation, conflict prevention, and large-file chunked transfers.
 
-Total Python E2E suite: **151 tests** across **11 test modules** (plus 2 shared `_helpers.py` modules).
-
 ---
 
-## In-Process Desktop Smoke Tests (`Src/HackPDM.SmokeTests/`)
+## In-Process Desktop Smoke Tests (`deps/lite/Src/HackPDM.SmokeTests.Core/` + `Src/HackPDM.Full.SmokeTests/`)
 
-Alongside the Python E2E harness, HackPDM includes an in-process UI smoke runner in [`Src/HackPDM.SmokeTests/SmokeTestRunner.cs`](../../Src/HackPDM.SmokeTests/SmokeTestRunner.cs) compiled conditionally when `-p:EnableSmokeTests=true` (`SMOKE_TESTS`) is passed to `Src/HackPDM/HackPDM.csproj` (used by [`.github/workflows/odoo-integration.yml`](../../.github/workflows/odoo-integration.yml)):
+Alongside the Python E2E harness, HackPDM Full compiles the in-process smoke runner from `deps/lite/Src/HackPDM.SmokeTests.Core/` and `Src/HackPDM.Full.SmokeTests/` when `-p:EnableSmokeTests=true` (`SMOKE_TESTS`) is passed to `Src/HackPDM.Full/HackPDM.Full.csproj` (used by [`.github/workflows/odoo-integration.yml`](../../.github/workflows/odoo-integration.yml)):
 
 ```bash
-# Build desktop client with in-process smoke runner enabled
-dotnet build Src/HackPDM/HackPDM.csproj -f net10.0-desktop -p:Platform=x64 -p:EnableSmokeTests=true -c Debug
+# Build Full desktop client with in-process smoke runner enabled
+dotnet build Src/HackPDM.Full/HackPDM.Full.csproj -f net10.0-desktop -p:Platform=x64 -p:EnableSmokeTests=true -c Debug
 
-# Run against a seeded Odoo instance (exits 0 on pass, 1 on fail, 2 on timeout)
+# Run against a seeded wyrmpdm-odoo instance (exits 0 on pass, 1 on fail, 2 on timeout)
 HACKPDM_SMOKE_TEST=1 HACKPDM_ODOO_ADDRESS=localhost HACKPDM_ODOO_PORT=8069 \
   HACKPDM_ODOO_DB=hackpdm_ci HACKPDM_ODOO_USER=admin HACKPDM_ODOO_PASSWORD=admin \
   HACKPDM_SMOKE_DIRECTORY=Parts HACKPDM_SMOKE_MIN_ENTRIES=3 \
   HACKPDM_SMOKE_REPORT=TestResults/smoke-report.json \
   xvfb-run -a -s "-screen 0 1600x1000x24" \
-  dotnet Src/HackPDM/bin/x64/Debug/net10.0-desktop/HackPDM.dll
+  dotnet Src/HackPDM.Full/bin/x64/Debug/net10.0-desktop/HackPDM.dll
 ```
 
 - **Key `SmokeTestRunner` env vars:** `HACKPDM_SMOKE_TEST=1`, `HACKPDM_ODOO_ADDRESS` (`localhost`), `HACKPDM_ODOO_PORT` (`8069`), `HACKPDM_ODOO_DB` (required), `HACKPDM_ODOO_USER` (`admin`), `HACKPDM_ODOO_PASSWORD` (`admin`), `HACKPDM_SMOKE_DIRECTORY`, `HACKPDM_SMOKE_MIN_ENTRIES` (`1`), `HACKPDM_SMOKE_TIMEOUT` (`240`), `HACKPDM_SMOKE_PWA`, `HACKPDM_SMOKE_GROUPING` (`0`/`1`), `HACKPDM_SMOKE_PERF` (`1` for perf-only), `HACKPDM_SMOKE_A11Y` (`1`), `HACKPDM_SMOKE_TEXT_SIZE`, `HACKPDM_SMOKE_A11Y_EXTRAS` (`0` to skip), `HACKPDM_SMOKE_THEME` (read by `ThemeService`, e.g. `NavyBlue:Fancy`), `HACKPDM_SMOKE_SCREENSHOT`, `HACKPDM_SMOKE_REPORT` (`smoke-report.json`).
-- **Local all-in-one wrapper ([`Odoo/ci/run_local_smoke.sh`](../../Odoo/ci/run_local_smoke.sh)):** Starts `postgres:15` + `hackpdm-odoo:16.0`, runs Odoo addon tests, seeds smoke data via `Odoo/ci/seed_smoke_data.py`, runs `HackPDM.Tests`, and runs desktop client smoke tests across theme presets (`SMOKE_THEMES="NavyBlue:Fancy Light:Modern Light:Compact"`). Supports `--tests-only` or `--smoke-only`, and env vars `ODOO_PORT` (`8069`), `KEEP` (`0`), `NO_BUILD` (`0`), and `SMOKE_THEMES`. (Note: pass `-p:EnableSmokeTests=true` when building the binary if running `SmokeTestRunner` directly or with `NO_BUILD=1`.)
+- **CI integration workflow ([`.github/workflows/odoo-integration.yml`](../../.github/workflows/odoo-integration.yml)):** Pulls the pinned `wyrmpdm-odoo` OCI image from `.github/odoo-image.env`, seeds test data using `/opt/hackpdm/seed_smoke_data.py` inside the container, runs `HackPDM.Full.Tests`, runs the in-process smoke suite under Xvfb, and executes the Python client E2E suite.
 
 ---
 

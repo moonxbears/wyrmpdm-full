@@ -74,4 +74,58 @@ public sealed class OperationJobRegistryTests
 		Assert.True( registry.TryGet( handle.OperationId, out OperationJobSnapshot finalSnap ) );
 		Assert.Equal( OperationJobStatus.Cancelled, finalSnap.Status );
 	}
+
+	[Fact]
+	public async Task Start_DeliversAllProgressEventsSynchronouslyBeforeCompleted_WithoutDroppingOrReordering()
+	{
+		using OperationJobRegistry registry = new();
+		PdmCallContext call = AdapterCallContextFactory.Create( "rest", "alice" );
+
+		for( int iteration = 0; iteration < 25; iteration++ )
+		{
+			TaskCompletionSource readyToEmit = new( TaskCreationOptions.RunContinuationsAsynchronously );
+			OperationJobHandle<int> handle = registry.Start(
+				"pdm.execute_checkout",
+				call,
+				async ( progress, _, _ ) =>
+				{
+					await readyToEmit.Task.ConfigureAwait( false );
+					for( int i = 1; i <= 10; i++ )
+					{
+						progress.Report( new PdmProgressEvent(
+							"",
+							"pdm.execute_checkout",
+							PdmProgressKind.ItemProcessed,
+							Processed: i,
+							Total: 10,
+							Message: $"item-{i}" ) );
+					}
+					return PdmResult<int>.Success( 10 );
+				} );
+
+			List<PdmProgressEvent> received = [];
+			using CancellationTokenSource cts = new( TimeSpan.FromSeconds( 5 ) );
+			Task streamTask = Task.Run( async () =>
+			{
+				await foreach( PdmProgressEvent ev in registry.StreamProgressAsync( handle.OperationId, ct: cts.Token ) )
+					received.Add( ev );
+			}, cts.Token );
+
+			// Allow stream subscription to attach before emitting rapid bursts right before return
+			await Task.Delay( 5, cts.Token );
+			readyToEmit.TrySetResult();
+
+			await handle.Completion.WaitAsync( cts.Token );
+			await streamTask;
+
+			Assert.Equal( 12, received.Count );
+			Assert.Equal( PdmProgressKind.Started, received[ 0 ].Kind );
+			for( int i = 1; i <= 10; i++ )
+			{
+				Assert.Equal( PdmProgressKind.ItemProcessed, received[ i ].Kind );
+				Assert.Equal( i, received[ i ].Processed );
+			}
+			Assert.Equal( PdmProgressKind.Completed, received[ 11 ].Kind );
+		}
+	}
 }

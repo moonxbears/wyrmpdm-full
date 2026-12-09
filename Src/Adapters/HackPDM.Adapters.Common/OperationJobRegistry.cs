@@ -130,7 +130,6 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public void RecordProgress( PdmProgressEvent ev )
 		{
-			Channel<PdmProgressEvent>[] subs;
 			lock( _gate )
 			{
 				_latestProgress = ev;
@@ -140,11 +139,9 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 					_history.RemoveAt( dropIdx >= 0 ? dropIdx : 0 );
 				}
 				_history.Add( ev );
-				subs = [ .. _subscribers ];
+				foreach( Channel<PdmProgressEvent> ch in _subscribers )
+					ch.Writer.TryWrite( ev );
 			}
-
-			foreach( Channel<PdmProgressEvent> ch in subs )
-				ch.Writer.TryWrite( ev );
 		}
 
 		public bool TryPause()
@@ -192,19 +189,16 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public void Complete( OperationJobStatus status, PdmError? error, object? outcome )
 		{
-			Channel<PdmProgressEvent>[] subs;
 			lock( _gate )
 			{
 				_status = status;
 				_completedAtUtc = DateTimeOffset.UtcNow;
 				_error = error;
 				_outcome = outcome;
-				subs = [ .. _subscribers ];
+				foreach( Channel<PdmProgressEvent> ch in _subscribers )
+					ch.Writer.TryComplete();
 				_subscribers.Clear();
 			}
-
-			foreach( Channel<PdmProgressEvent> ch in subs )
-				ch.Writer.TryComplete();
 		}
 
 		public async IAsyncEnumerable<PdmProgressEvent> StreamAsync(
@@ -228,6 +222,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 							FullMode = BoundedChannelFullMode.DropOldest,
 							SingleReader = true,
 							SingleWriter = false,
+							AllowSynchronousContinuations = false,
 						} );
 					_subscribers.Add( channel );
 				}
@@ -294,7 +289,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 		JobEntry<TOutcome> entry = new( opId, operationName, callContext, pause, cts, _maxProgressHistoryPerJob );
 		_jobs[ opId ] = entry;
 
-		Progress<PdmProgressEvent> progress = new( ev =>
+		SyncProgress progress = new( ev =>
 		{
 			PdmProgressEvent normalized = string.IsNullOrWhiteSpace( ev.OperationId )
 				? ev with { OperationId = opId, OperationName = operationName }
@@ -437,6 +432,11 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 		if( string.IsNullOrWhiteSpace( operationId ) || !_jobs.TryGetValue( operationId, out JobEntry? entry ) )
 			return EmptyStream();
 		return entry.StreamAsync( afterIndex, ct );
+	}
+
+	private sealed class SyncProgress( Action<PdmProgressEvent> onReport ) : IProgress<PdmProgressEvent>
+	{
+		public void Report( PdmProgressEvent value ) => onReport( value );
 	}
 
 	private static async IAsyncEnumerable<PdmProgressEvent> EmptyStream()

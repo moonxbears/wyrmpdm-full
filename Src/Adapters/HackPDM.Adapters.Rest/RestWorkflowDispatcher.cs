@@ -170,8 +170,8 @@ internal static class RestWorkflowDispatcher
 				case "pdm.execute_get_latest":
 				{
 					ExecuteGetLatestCommand cmd = await ReadBodyOrDefaultAsync( httpContext.Request, PdmContractsJsonContext.Default.ExecuteGetLatestCommand, () => new ExecuteGetLatestCommand(), ct ).ConfigureAwait( false );
-					if( !effectivePolicy.AllowDestructive && cmd.OverwriteLocalModified )
-						return PdmHttpResultMapper.ToProblemResult( new PdmError( PdmErrorCode.PolicyDenied, "Overwriting locally modified files is denied under non-destructive policy." ), httpContext );
+					if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+						return PdmHttpResultMapper.ToProblemResult( guard.Error, httpContext );
 					if( ValidatePlanDigest( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } err )
 						return PdmHttpResultMapper.ToProblemResult( err, httpContext );
 					return await RunJobAsync( operationName, callContext, waitForCompletion, httpContext, jobs,
@@ -190,8 +190,8 @@ internal static class RestWorkflowDispatcher
 					ExecuteUnCheckoutCommand? cmd = await ReadBodyAsync( httpContext.Request, PdmContractsJsonContext.Default.ExecuteUnCheckoutCommand, ct ).ConfigureAwait( false );
 					if( cmd is null )
 						return PdmHttpResultMapper.ToProblemResult( new PdmError( PdmErrorCode.InvalidInput, "Request body is required for execute_uncheckout." ), httpContext );
-					if( !effectivePolicy.AllowDestructive && cmd.RevertLocalChanges )
-						return PdmHttpResultMapper.ToProblemResult( new PdmError( PdmErrorCode.PolicyDenied, "Reverting local uncommitted changes is denied under non-destructive policy." ), httpContext );
+					if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+						return PdmHttpResultMapper.ToProblemResult( guard.Error, httpContext );
 					if( ValidatePlanDigest( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } err )
 						return PdmHttpResultMapper.ToProblemResult( err, httpContext );
 					return await RunJobAsync( operationName, callContext, waitForCompletion, httpContext, jobs,
@@ -240,8 +240,8 @@ internal static class RestWorkflowDispatcher
 					ExecuteDownloadVersionsCommand? cmd = await ReadBodyAsync( httpContext.Request, PdmContractsJsonContext.Default.ExecuteDownloadVersionsCommand, ct ).ConfigureAwait( false );
 					if( cmd is null )
 						return PdmHttpResultMapper.ToProblemResult( new PdmError( PdmErrorCode.InvalidInput, "Request body is required for execute_download_versions." ), httpContext );
-					if( !effectivePolicy.AllowDestructive && cmd.ConflictResolution == FileConflictResolution.Overwrite )
-						return PdmHttpResultMapper.ToProblemResult( new PdmError( PdmErrorCode.PolicyDenied, "FileConflictResolution.Overwrite is denied under non-destructive policy." ), httpContext );
+					if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+						return PdmHttpResultMapper.ToProblemResult( guard.Error, httpContext );
 					if( ValidatePlanDigest( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } err )
 						return PdmHttpResultMapper.ToProblemResult( err, httpContext );
 					return await RunJobAsync( operationName, callContext, waitForCompletion, httpContext, jobs,

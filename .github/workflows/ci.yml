@@ -57,6 +57,7 @@ jobs:
       - name: Build & test HackPDM.Adapters.sln (Release)
         run: |
           dotnet build HackPDM.Adapters.sln -c Release
+          dotnet test Src/HackPDM.Adapters.Tests/HackPDM.Adapters.Tests.csproj -c Release --no-build --logger "trx;LogFileName=adapters-protocol-tests.trx" --results-directory TestResults
           dotnet test Src/Adapters/HackPDM.Adapters.AutomationBridge.Tests/HackPDM.Adapters.AutomationBridge.Tests.csproj -c Release -f net10.0-desktop --no-build --logger "trx;LogFileName=adapter-tests.trx" --results-directory TestResults
 
       - name: Publish Linux x64 & audit zero-adapter desktop output

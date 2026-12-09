@@ -150,8 +150,8 @@ public sealed class McpToolExecutor(
 			case "pdm.execute_get_latest":
 			{
 				ExecuteGetLatestCommand cmd = DeserializeOrDefault( args, new ExecuteGetLatestCommand() );
-				if( !effectivePolicy.AllowDestructive && cmd.OverwriteLocalModified )
-					return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.PolicyDenied, "Overwriting locally modified files is denied under non-destructive policy." ) );
+				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+					return McpErrorMapper.ToErrorToolResult( guard.Error );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteGetLatestAsync( cmd, progress, null, ct ).ConfigureAwait( false ) );
@@ -176,8 +176,8 @@ public sealed class McpToolExecutor(
 			case "pdm.execute_uncheckout":
 			{
 				ExecuteUnCheckoutCommand cmd = DeserializeRequired<ExecuteUnCheckoutCommand>( args );
-				if( !effectivePolicy.AllowDestructive && cmd.RevertLocalChanges )
-					return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.PolicyDenied, "Reverting local uncommitted changes is denied under non-destructive policy." ) );
+				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+					return McpErrorMapper.ToErrorToolResult( guard.Error );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteUnCheckoutAsync( cmd, progress, ct ).ConfigureAwait( false ) );
@@ -240,12 +240,8 @@ public sealed class McpToolExecutor(
 			case "pdm.execute_download_versions":
 			{
 				ExecuteDownloadVersionsCommand cmd = DeserializeRequired<ExecuteDownloadVersionsCommand>( args );
-				if( !effectivePolicy.AllowDestructive && cmd.ConflictResolution == FileConflictResolution.Overwrite )
-				{
-					return McpErrorMapper.ToErrorToolResult( new PdmError(
-						PdmErrorCode.PolicyDenied,
-						"FileConflictResolution.Overwrite is denied under non-destructive policy; use Skip or Fail." ) );
-				}
+				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
+					return McpErrorMapper.ToErrorToolResult( guard.Error );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteDownloadVersionsAsync( cmd, progress, null, ct ).ConfigureAwait( false ) );

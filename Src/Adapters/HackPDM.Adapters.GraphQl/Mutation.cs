@@ -165,7 +165,8 @@ public sealed class Mutation
 			input.ExpectedPlanDigest,
 			authorizer,
 			jobs,
-			( progress, pause, ct ) => workflow.ExecuteGetLatestAsync( cmd, progress, pause, ct ) );
+			( progress, pause, ct ) => workflow.ExecuteGetLatestAsync( cmd, progress, pause, ct ),
+			effective => PdmPolicyCommandGuard.Validate( effective, cmd ) );
 	}
 
 	public OperationHandlePayload ExecuteCheckout(
@@ -209,7 +210,8 @@ public sealed class Mutation
 			input.ExpectedPlanDigest,
 			authorizer,
 			jobs,
-			( progress, _, ct ) => workflow.ExecuteUnCheckoutAsync( cmd, progress, ct ) );
+			( progress, _, ct ) => workflow.ExecuteUnCheckoutAsync( cmd, progress, ct ),
+			effective => PdmPolicyCommandGuard.Validate( effective, cmd ) );
 	}
 
 	public OperationHandlePayload ExecuteCommit(
@@ -312,7 +314,8 @@ public sealed class Mutation
 			input.ExpectedPlanDigest,
 			authorizer,
 			jobs,
-			( progress, pause, ct ) => workflow.ExecuteDownloadVersionsAsync( cmd, progress, pause, ct ) );
+			( progress, pause, ct ) => workflow.ExecuteDownloadVersionsAsync( cmd, progress, pause, ct ),
+			effective => PdmPolicyCommandGuard.Validate( effective, cmd ) );
 	}
 
 	public async Task<PreviewUploadPayload> UploadPreviewImageAsync(
@@ -392,9 +395,10 @@ public sealed class Mutation
 		string? expectedPlanDigest,
 		GraphQlPolicyAuthorizer authorizer,
 		OperationJobRegistry jobs,
-		Func<IProgress<PdmProgressEvent>, OperationPauseController, CancellationToken, Task<PdmResult<TOutcome>>> run )
+		Func<IProgress<PdmProgressEvent>, OperationPauseController, CancellationToken, Task<PdmResult<TOutcome>>> run,
+		Func<PdmExecutionPolicy, PdmResult>? commandGuard = null )
 	{
-		PdmResult auth = authorizer.Authorize( operationName, expectedPlanDigest );
+		PdmResult auth = authorizer.Authorize( operationName, expectedPlanDigest, commandGuard: commandGuard );
 		if( !auth.IsSuccess )
 		{
 			if( GraphQlPolicyAuthorizer.ShouldThrowTopLevelError( auth.Error! ) )
