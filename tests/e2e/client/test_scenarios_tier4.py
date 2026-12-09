@@ -236,11 +236,18 @@ class TestScenariosTier4(ClientE2ETestCase):
 
         with self.spawn_client(no_destructive=True, role="engineer") as (_, bridge):
             clean_eid = v.sample_entries["clean"]
+            clean_vid = v.sample_versions["clean"]
             self.assert_cmds_error((
-                ("pdm.delete", {"entry_ids": [clean_eid]}),
-                ("pdm.permanent_delete", {"entry_ids": [clean_eid]}),
                 ("odoo.unlink", {"model": "hp.entry", "ids": [clean_eid]}),
                 ("odoo.write", {"model": "hp.entry", "ids": [clean_eid], "values": {"name": "hacked"}}),
                 ("odoo.create", {"model": "hp.entry", "values": {"name": "hacked"}}),
+            ), "unknown_command", bridge=bridge)
+            self.assert_cmds_error((
+                ("settings.set", {"key": "sc6_nd", "value": "x"}),
+                ("pdm.undo_checkout", {"entry_ids": [clean_eid], "revert_local_changes": True}),
+                ("entries.upload_preview", {"version_id": clean_vid, "base64": "AA=="}),
+                ("pdm.delete", {"entry_ids": [clean_eid]}),
+                ("pdm.permanent_delete", {"entry_ids": [clean_eid]}),
+                ("pdm.download_versions", {"version_ids": [clean_vid]}),
             ), "disabled", bridge=bridge)
             self.assert_secrets_redacted(v.engineer.password, bridge=bridge)

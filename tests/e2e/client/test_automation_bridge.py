@@ -66,12 +66,12 @@ class TestAutomationBridgeF4(SharedClientTestCase):
         )
         self.assertTrue(any(c["name"] == "graph.load" for c in self.bridge.list_commands(search="graph")))
 
-        models = self.bridge.call("odoo.models")
-        self.assertEqual(len(models), 17, f"Expected 17 documented odoo.models, got {len(models)}")
-        by_name = {m["model"]: m["purpose"] for m in models}
-        self.assertIn("hp.version", by_name)
-        self.assertIn("hp_version_relationship", by_name["hp.version"])
-        self.assertNotIn("hp.version.relationship", by_name)
+        self.assertEqual(self.bridge.list_commands(category="odoo"), [])
+        self.assert_cmds_error((("odoo.models", None), ("odoo.write", None)), "unknown_command")
+
+        lookups = self.bridge.call("session.lookups")
+        self.assertEqual(set(lookups.keys()), {"types", "categories", "properties", "filters"})
+        self.assertIsInstance(self.bridge.call("search.properties"), list)
 
     @tier(1)
     @feature("F4")
@@ -161,7 +161,8 @@ class TestAutomationPoliciesAndShutdownF4(ClientE2ETestCase):
             self.assert_cmds_error((
                 ("settings.set", {"key": "e2e_ro_test", "value": "x"}),
                 ("nav.go", {"page": "Settings"}),
-                ("odoo.write", {"model": "hp.entry", "ids": [1], "values": {"name": "x"}}),
+                ("pdm.checkout", {"entry_ids": [1]}),
+                ("pdm.delete", {"entry_ids": [1]}),
             ), "disabled", bridge=bridge)
 
     @tier(2)
@@ -170,10 +171,8 @@ class TestAutomationPoliciesAndShutdownF4(ClientE2ETestCase):
         with self.spawn_client(no_destructive=True, role="engineer") as (_, bridge):
             self.assertIs(bridge.call("automation.describe")["policy"]["AllowDestructive"], False)
             self.assertIs(bridge.call("session.status").get("loggedIn"), True)
-            rows = bridge.call(
-                "odoo.search_read", {"model": "hp.directory", "domain": [["id", "=", 1]], "fields": ["id", "name"]}
-            )
-            self.assertEqual(len(rows), 1)
+            tree = bridge.call("dirs.tree", {"max_depth": 1})
+            self.assertIn("name", tree)
             clean_eid = self.ctx.vault.sample_entries["clean"]
             clean_vid = self.ctx.vault.sample_versions["clean"]
             self.assert_cmds_error((
@@ -182,6 +181,10 @@ class TestAutomationPoliciesAndShutdownF4(ClientE2ETestCase):
                 ("odoo.unlink", {"model": "hp.entry", "ids": [clean_eid]}),
                 ("odoo.execute", {"model": "hp.entry", "method": "search", "args": [[]]}),
                 ("odoo.call", {"service": "common", "method": "version", "args": []}),
+            ), "unknown_command", bridge=bridge)
+            self.assert_cmds_error((
+                ("settings.set", {"key": "e2e_nd_test", "value": "x"}),
+                ("pdm.undo_checkout", {"entry_ids": [clean_eid], "revert_local_changes": True}),
                 ("entries.upload_preview", {"version_id": clean_vid, "base64": "AA=="}),
                 ("pdm.delete", {"entry_ids": [clean_eid]}),
                 ("pdm.permanent_delete", {"entry_ids": [clean_eid]}),
@@ -191,11 +194,11 @@ class TestAutomationPoliciesAndShutdownF4(ClientE2ETestCase):
     @tier(2)
     @feature("F4")
     def test_deny_pattern_blocks_category_wildcard(self) -> None:
-        with self.spawn_client(deny="odoo.*,settings.set") as (_, bridge):
+        with self.spawn_client(deny="dirs.*,settings.set") as (_, bridge):
             self.assertIn("loggedIn", bridge.call("session.status"))
             self.assert_cmds_error((
-                ("odoo.version", None),
-                ("odoo.search_read", {"model": "hp.directory"}),
+                ("dirs.tree", None),
+                ("dirs.find", {"name": "root"}),
                 ("settings.set", {"key": "e2e_deny_key", "value": 1}),
             ), "disabled", bridge=bridge)
 
