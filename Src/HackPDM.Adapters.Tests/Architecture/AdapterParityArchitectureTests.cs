@@ -62,6 +62,7 @@ public sealed class AdapterParityArchitectureTests
 		"Uno.",
 		"Uno",
 		"Microsoft.WinUI",
+		"HackPDM.UI.Contracts",
 		"HackPDM.Lite",
 		"HackPDM.Full.Presentation",
 		"HackPDM.Full.Theming",
@@ -181,6 +182,48 @@ public sealed class AdapterParityArchitectureTests
 		IReadOnlySet<string> compositeMutations = composite.GetMutationNames();
 		Assert.Subset( coreMutations, compositeMutations.ToHashSet( StringComparer.OrdinalIgnoreCase ) );
 		Assert.Equal( coreMutations.Count, compositeMutations.Count );
+	}
+
+	[Fact]
+	public void ExtensibleOperationCatalog_EnforcesExactCoreMutationParity_AndRejectsNonReadOnlyExtensions()
+	{
+		IReadOnlyList<OperationDescriptor> coreAll = CoreOperationCatalog.Instance.GetAll();
+		Assert.Equal( 33, coreAll.Count );
+		Assert.Equal( 10, coreAll.Count( static d => d.Kind == OperationKind.Query ) );
+		Assert.Equal( 9, coreAll.Count( static d => d.Kind == OperationKind.Plan ) );
+		Assert.Equal( 14, coreAll.Count( static d => d.Kind == OperationKind.Mutation ) );
+
+		HashSet<string> coreMutations = coreAll
+			.Where( static d => d.Kind == OperationKind.Mutation )
+			.Select( static d => d.Name )
+			.ToHashSet( StringComparer.OrdinalIgnoreCase );
+
+		IExtensibleOperationCatalog catalog = new ExtensibleOperationCatalog( CoreOperationCatalog.Instance );
+		catalog.AddQuery( CompositeOperationCatalog.DependencyGraphDescriptor );
+
+		IReadOnlySet<string> catalogMutations = catalog.GetMutationNames();
+		Assert.Subset( coreMutations, catalogMutations.ToHashSet( StringComparer.OrdinalIgnoreCase ) );
+		Assert.Equal( coreMutations.Count, catalogMutations.Count );
+		Assert.True( catalog.TryGet( CompositeOperationCatalog.DependencyGraphDescriptor.Name, out OperationDescriptor _ ) );
+
+		OperationDescriptor illegalMutation = new(
+			"plugin.illegal_mutation", "plugin", "Illegal", "Must fail.",
+			OperationKind.Mutation, PdmOperationCapabilities.RequiresAuth, [], null, null );
+		Assert.Throws<InvalidOperationException>( () => catalog.AddQuery( illegalMutation ) );
+
+		OperationDescriptor nonReadOnlyQuery = new(
+			"plugin.non_readonly_query", "plugin", "Non-RO", "Must fail.",
+			OperationKind.Query, PdmOperationCapabilities.RequiresAuth, [], null, null );
+		Assert.Throws<InvalidOperationException>( () => catalog.AddQuery( nonReadOnlyQuery ) );
+
+		OperationDescriptor destructiveQuery = new(
+			"plugin.destructive_query", "plugin", "Destructive", "Must fail.",
+			OperationKind.Query, PdmOperationCapabilities.ReadOnly | PdmOperationCapabilities.Destructive, [], null, null );
+		Assert.Throws<InvalidOperationException>( () => catalog.AddQuery( destructiveQuery ) );
+
+		Assert.Throws<InvalidOperationException>( () => catalog.RemoveQuery( "pdm.execute_commit" ) );
+		Assert.True( catalog.RemoveQuery( CompositeOperationCatalog.DependencyGraphDescriptor.Name ) );
+		Assert.False( catalog.TryGet( CompositeOperationCatalog.DependencyGraphDescriptor.Name, out OperationDescriptor _ ) );
 	}
 
 	[Fact]

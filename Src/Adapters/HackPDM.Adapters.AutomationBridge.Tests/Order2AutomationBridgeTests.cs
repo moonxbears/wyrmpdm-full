@@ -5,20 +5,6 @@ using Microsoft.UI.Xaml;
 
 namespace HackPDM.Adapters.AutomationBridge.Tests;
 
-public sealed class Order2PluginStub : IAutomationPlugin
-{
-	public static int InitializeCount;
-	public string Name => "Order2TestPlugin";
-
-	public void Initialize( AutomationPluginContext context )
-	{
-		Interlocked.Increment( ref InitializeCount );
-		context.Registry.Register(
-			"plugin.ping", "Plugin Ping", "Registered by test plugin", null, AutomationHints.ReadOnly,
-			( _, _ ) => new { plugin = Name } );
-	}
-}
-
 [Collection( SharedStateCollection.Name )]
 public class Order2AutomationBridgeTests
 {
@@ -86,115 +72,113 @@ public class Order2AutomationBridgeTests
 	}
 
 	[Fact]
-	public async Task P2_9_AutomationPluginLoader_LogsInvalidPathsAndBadImages_AndLoadsValidPlugin()
+	public async Task AutomationCommandRegistry_SyncsLiveAdditionsUpdatesAndRevocations_IntoAutomationRegistry()
 	{
-		using TempDir dir = new( "plugins" );
-		using TempDir logDir = new( "plugin-logs" );
-		string corruptDll = dir.WriteText( "bad.dll", "not-a-pe-image" );
-		string missingDll = dir.Combine( "missing.dll" );
-		string testAssemblyDll = typeof( Order2PluginStub ).Assembly.Location;
+		AutomationCommandRegistry moduleCommands = new();
+		IAutomationCommandRegistry pluginScoped = moduleCommands.CreateScoped( "plugin.sample" );
+		pluginScoped.Register( new AutomationCommandDescriptor(
+			Category: "plugin",
+			Action: "ping",
+			Description: "Registered via IAutomationCommandRegistry",
+			Handler: static ( args, _ ) => Task.FromResult<object?>( new {
+				plugin = "SampleModule",
+				echo = args is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty( "msg", out JsonElement msg )
+					? msg.GetString()
+					: null,
+			} ) ) );
 
-		HackLogger.Configure( logDirectory: logDir.Path, minimumLevel: HackLogLevel.Warning );
-		int beforeCount = Volatile.Read( ref Order2PluginStub.InitializeCount );
-		try {
-			AutomationRegistry registry = new();
-			AutomationPluginContext context = new()
-			{
-				Registry = registry,
-				Options = new AutomationOptions(),
-				Shutdown = CancellationToken.None,
-			};
+		AutomationRegistry registry = new();
+		Lock syncGate = new();
+		HashSet<string> tracked = new( StringComparer.OrdinalIgnoreCase );
+		moduleCommands.Changed += () => AutomationHost.SyncExternalCommands( registry, moduleCommands, syncGate, tracked );
+		AutomationHost.SyncExternalCommands( registry, moduleCommands, syncGate, tracked );
 
-			string spec = string.Join( Path.PathSeparator, missingDll, corruptDll, testAssemblyDll );
-			using IDisposable _ = TestKit.WithEnvVar( AutomationPluginLoader.PluginsVariable, spec );
+		JsonNode ping = await registry.InvokeOkAsync( "plugin.ping", """{"msg":"hello"}""" );
+		Assert.Equal( "SampleModule", ping[ "plugin" ]!.GetValue<string>() );
+		Assert.Equal( "hello", ping[ "echo" ]!.GetValue<string>() );
 
-			IReadOnlyList<IAutomationPlugin> loaded = AutomationPluginLoader.LoadFromEnvironment( context );
-			IAutomationPlugin plugin = Assert.Single( loaded );
-			Assert.Equal( "Order2TestPlugin", plugin.Name );
-			Assert.Equal( beforeCount + 1, Volatile.Read( ref Order2PluginStub.InitializeCount ) );
+		// Revoking the owning module automatically removes its commands while keeping built-ins intact.
+		int revoked = moduleCommands.RevokeOwner( "plugin.sample" );
+		Assert.Equal( 1, revoked );
+		Assert.False( registry.TryGet( "plugin.ping", out _ ) );
+		Assert.True( registry.TryGet( "automation.list", out _ ) );
+	}
 
-			JsonNode ping = await registry.InvokeOkAsync( "plugin.ping" );
-			Assert.Equal( "Order2TestPlugin", ping[ "plugin" ]!.GetValue<string>() );
+	[Fact]
+	public async Task AutomationBridgeModule_ExposesFourPhaseManifest_AndCleanIdempotentTeardown()
+	{
+		AutomationBridgeModule module = new();
+		Assert.Equal( AutomationBridgeModule.ModuleId, module.Manifest.Id );
+		Assert.True( module.Manifest.IsBuiltIn );
+		Assert.True( module.Manifest.Capabilities.HasFlag( PluginCapability.AutomationCommands ) );
+		Assert.Contains( module.Manifest.Dependencies!, static d => d.ModuleId == "kernel" );
 
-			await HackLogger.FlushAsync();
-			string combinedLogs = string.Concat( Directory.EnumerateFiles( logDir.Path, "*.log" ).Select( File.ReadAllText ) );
-			Assert.Contains( "does not exist", combinedLogs );
-			Assert.Contains( "Skipping automation plugin assembly", combinedLogs );
-		} finally {
-			HackLogger.ResetToDefaults();
-		}
+		// StopAsync and DisposeAsync are safe and idempotent even when OnShellReadyAsync was never run.
+		await module.StopAsync();
+		await module.DisposeAsync();
 	}
 
 	[Fact]
 	public void P2_9_UiInspector_ClampsQueryBounds_EnforcesWalkDepth_AndPrunesWeakIds()
 	{
-		Assembly bridgeAsm = typeof( AutomationOptions ).Assembly;
-		Type uiInspectorType = bridgeAsm.GetType( "HackPDM.Adapters.AutomationBridge.UiInspector", throwOnError: true )!;
-		Type uiQueryType = bridgeAsm.GetType( "HackPDM.Adapters.AutomationBridge.UiQuery", throwOnError: true )!;
+		Assert.Equal( 128, UiInspector.MaxAllowedDepth );
+		Assert.Equal( 20_000, UiInspector.MaxAllowedNodes );
+		Assert.Equal( 4096, UiInspector.PruneThreshold );
+		Assert.Equal( 20_000, UiInspector.MaxTrackedElements );
 
-		Assert.Equal( 128, ( int )uiInspectorType.GetField( "MaxAllowedDepth", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
-		Assert.Equal( 20_000, ( int )uiInspectorType.GetField( "MaxAllowedNodes", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
-		Assert.Equal( 4096, ( int )uiInspectorType.GetField( "PruneThreshold", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
-		Assert.Equal( 20_000, ( int )uiInspectorType.GetField( "MaxTrackedElements", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
+		UiQuery clampedLow = UiInspector.Clamp( new UiQuery( MaxDepth: -3, MaxNodes: 0 ) );
+		Assert.Equal( 0, clampedLow.MaxDepth );
+		Assert.Equal( 1, clampedLow.MaxNodes );
 
-		MethodInfo clampMethod = uiInspectorType.GetMethod( "Clamp", BindingFlags.NonPublic | BindingFlags.Static )!;
-		object tooLow = Activator.CreateInstance( uiQueryType, null, null, true, false, true, -3, 0, null, null, null, null )!;
-		object clampedLow = clampMethod.Invoke( null, [ tooLow ] )!;
-		Assert.Equal( 0, ( int )uiQueryType.GetProperty( "MaxDepth" )!.GetValue( clampedLow )! );
-		Assert.Equal( 1, ( int )uiQueryType.GetProperty( "MaxNodes" )!.GetValue( clampedLow )! );
-
-		object tooHigh = Activator.CreateInstance( uiQueryType, null, null, true, false, true, 500, 999_999, null, null, null, null )!;
-		object clampedHigh = clampMethod.Invoke( null, [ tooHigh ] )!;
-		Assert.Equal( 128, ( int )uiQueryType.GetProperty( "MaxDepth" )!.GetValue( clampedHigh )! );
-		Assert.Equal( 20_000, ( int )uiQueryType.GetProperty( "MaxNodes" )!.GetValue( clampedHigh )! );
+		UiQuery clampedHigh = UiInspector.Clamp( new UiQuery( MaxDepth: 500, MaxNodes: 999_999 ) );
+		Assert.Equal( 128, clampedHigh.MaxDepth );
+		Assert.Equal( 20_000, clampedHigh.MaxNodes );
 
 		Assert.True(
 			typeof( DependencyObject ).IsInterface,
 			"Expected Uno net10.0-desktop DependencyObject to be an interface so synthetic walk and pruning assertions run." );
 
 		// Verify Walk clamps excessive depth (999 -> 128) cleanly on a deep synthetic tree
-		MethodInfo walkMethod = uiInspectorType.GetMethod( "Walk", BindingFlags.NonPublic | BindingFlags.Static )!;
 		List<DependencyObject> chain = Enumerable.Range( 0, 150 ).Select( _ => CreateFakeDepObj() ).ToList();
 		Dictionary<DependencyObject, int> indexByNode = new();
-		for( int i = 0; i < chain.Count; i++ )
+		for( int i = 0; i < chain.Count; i++ ) {
 			indexByNode[ chain[ i ] ] = i;
+		}
 
 		int maxVisitedIndex = -1;
-		Predicate<DependencyObject> visit = node => {
-			if( indexByNode.TryGetValue( node, out int idx ) && idx > maxVisitedIndex )
+		Predicate<DependencyObject> visit = node =>
+		{
+			if( indexByNode.TryGetValue( node, out int idx ) && idx > maxVisitedIndex ) {
 				maxVisitedIndex = idx;
+			}
 			return true;
 		};
 		Func<DependencyObject, IEnumerable<DependencyObject>> childrenOf = node =>
 			indexByNode.TryGetValue( node, out int idx ) && idx + 1 < chain.Count ? [ chain[ idx + 1 ] ] : [];
 
-		_ = ( ( IEnumerable<FrameworkElement> )walkMethod.Invoke( null, [ chain[ 0 ], visit, childrenOf, 999 ] )! ).ToList();
+		_ = UiInspector.Walk( chain[ 0 ], visit, childrenOf, maxDepth: 999 ).ToList();
 		Assert.Equal( 128, maxVisitedIndex );
 
 		// Verify bounded ID tracking prunes dead WeakReferences at PruneThreshold (4096)
-		MethodInfo idOfMethod = uiInspectorType.GetMethod( "IdOf", BindingFlags.Public | BindingFlags.Static )!;
-		FieldInfo byIdField = uiInspectorType.GetField( "ById", BindingFlags.NonPublic | BindingFlags.Static )!;
-		System.Collections.IDictionary byId = ( System.Collections.IDictionary )byIdField.GetValue( null )!;
-
-		RegisterEphemeralElements( idOfMethod, 4200 );
+		RegisterEphemeralElements( 4200 );
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
 
 		DependencyObject survivor = CreateFakeDepObj();
-		string survivorId = ( string )idOfMethod.Invoke( null, [ survivor ] )!;
+		string survivorId = UiInspector.IdOf( survivor );
 		Assert.StartsWith( "e", survivorId );
-		Assert.Same( survivorId, ( string )idOfMethod.Invoke( null, [ survivor ] )! );
-		Assert.True( byId.Count < 4096, $"Expected pruned ById map, observed {byId.Count}" );
+		Assert.Same( survivorId, UiInspector.IdOf( survivor ) );
+		Assert.True( UiInspector.ById.Count < 4096, $"Expected pruned ById map, observed {UiInspector.ById.Count}" );
 		GC.KeepAlive( survivor );
 	}
 
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	private static void RegisterEphemeralElements( MethodInfo idOfMethod, int count )
+	private static void RegisterEphemeralElements( int count )
 	{
 		for( int i = 0; i < count; i++ ) {
 			DependencyObject ephemeral = CreateFakeDepObj();
-			idOfMethod.Invoke( null, [ ephemeral ] );
+			_ = UiInspector.IdOf( ephemeral );
 		}
 	}
 

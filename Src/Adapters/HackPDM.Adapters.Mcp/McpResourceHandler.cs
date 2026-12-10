@@ -4,6 +4,7 @@ using HackPDM.Adapters.Common;
 using HackPDM.Core.Application;
 using HackPDM.Core.Contracts;
 using HackPDM.Full.Graph;
+
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -31,8 +32,7 @@ public sealed class McpResourceHandler(
 		RequestContext<ListResourcesRequestParams> context,
 		CancellationToken ct )
 	{
-		return ValueTask.FromResult( new ListResourcesResult
-		{
+		return ValueTask.FromResult( new ListResourcesResult {
 			Resources =
 			[
 				new Resource
@@ -95,10 +95,8 @@ public sealed class McpResourceHandler(
 			},
 		];
 
-		if( _host.Catalog.TryGet( "pdm.dependency_graph", out _ ) )
-		{
-			templates.Add( new ResourceTemplate
-			{
+		if( this._host.Catalog.TryGet( "pdm.dependency_graph", out _ ) ) {
+			templates.Add( new ResourceTemplate {
 				UriTemplate = EntryGraphTemplate,
 				Name = "entry_dependency_graph",
 				Title = "Entry Dependency Graph",
@@ -107,8 +105,7 @@ public sealed class McpResourceHandler(
 			} );
 		}
 
-		return ValueTask.FromResult( new ListResourceTemplatesResult
-		{
+		return ValueTask.FromResult( new ListResourceTemplatesResult {
 			ResourceTemplates = templates,
 		} );
 	}
@@ -118,77 +115,78 @@ public sealed class McpResourceHandler(
 		CancellationToken ct )
 	{
 		string? rawUri = context.Params?.Uri;
-		if( string.IsNullOrWhiteSpace( rawUri ) || !Uri.TryCreate( rawUri, UriKind.Absolute, out Uri? uri ) || !string.Equals( uri.Scheme, "wyrmpdm", StringComparison.OrdinalIgnoreCase ) )
+		if( string.IsNullOrWhiteSpace( rawUri )
+			|| !Uri.TryCreate( rawUri, UriKind.Absolute, out Uri? uri )
+			|| !string.Equals( uri.Scheme, "wyrmpdm", StringComparison.OrdinalIgnoreCase ) ) {
 			throw new McpProtocolException( $"Invalid wyrmpdm resource URI '{rawUri}'.", ModelContextProtocol.McpErrorCode.InvalidParams );
+		}
 
 		string principal = context.User?.Identity?.Name ?? "mcp-client";
-		PdmCallContext callContext = AdapterCallContextFactory.Create( _transportName, principal, _serverPolicy );
+		PdmCallContext callContext = AdapterCallContextFactory.Create( this._transportName, principal, this._serverPolicy );
+		using IDisposable callScope = this._host.CallContext.Push( callContext );
 
-		string host = uri.Host.ToLowerInvariant();
+		string hostName = uri.Host.ToLowerInvariant();
 		string[] segments = uri.AbsolutePath.Split( '/', StringSplitOptions.RemoveEmptyEntries );
 
-		if( host == "session" && segments.Length == 1 && segments[ 0 ].Equals( "status", StringComparison.OrdinalIgnoreCase ) )
-		{
-			AuthorizeOperation( "pdm.session_status", callContext );
-			SessionStatusDto dto = Unwrap( await _host.Reads.GetSessionStatusAsync( ct ).ConfigureAwait( false ), rawUri );
+		if( hostName == "session" && segments.Length == 1 && segments[ 0 ].Equals( "status", StringComparison.OrdinalIgnoreCase ) ) {
+			this.AuthorizeOperation( "pdm.session_status", callContext );
+			SessionStatusDto dto = Unwrap( await this._host.Reads.GetSessionStatusAsync( ct ).ConfigureAwait( false ), rawUri );
 			return TextResult( rawUri, McpJsonSerialization.Serialize( dto ) );
 		}
 
-		if( host == "vault" && segments.Length == 1 && segments[ 0 ].Equals( "tree", StringComparison.OrdinalIgnoreCase ) )
-		{
-			AuthorizeOperation( "pdm.directory_tree", callContext );
-			DirectoryTreeNodeDto dto = Unwrap( await _host.Reads.GetDirectoryTreeAsync( new DirectoryTreeQuery(), null, ct ).ConfigureAwait( false ), rawUri );
+		if( hostName == "vault" && segments.Length == 1 && segments[ 0 ].Equals( "tree", StringComparison.OrdinalIgnoreCase ) ) {
+			this.AuthorizeOperation( "pdm.directory_tree", callContext );
+			DirectoryTreeNodeDto dto = Unwrap( await this._host.Reads.GetDirectoryTreeAsync( new DirectoryTreeQuery(), null, ct ).ConfigureAwait( false ), rawUri );
 			return TextResult( rawUri, McpJsonSerialization.Serialize( dto ) );
 		}
 
-		if( host == "vault" && segments.Length == 3 && segments[ 0 ].Equals( "directories", StringComparison.OrdinalIgnoreCase )
+		if( hostName == "vault"
+			&& segments.Length == 3
+			&& segments[ 0 ].Equals( "directories", StringComparison.OrdinalIgnoreCase )
 			&& segments[ 2 ].Equals( "entries", StringComparison.OrdinalIgnoreCase )
-			&& int.TryParse( segments[ 1 ], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dirId ) )
-		{
-			AuthorizeOperation( "pdm.list_entries", callContext );
-			EntryListPageDto dto = Unwrap( await _host.Reads.ListDirectoryEntriesAsync( new ListEntriesQuery( dirId ), null, ct ).ConfigureAwait( false ), rawUri );
+			&& int.TryParse( segments[ 1 ], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dirId ) ) {
+			this.AuthorizeOperation( "pdm.list_entries", callContext );
+			EntryListPageDto dto = Unwrap( await this._host.Reads.ListDirectoryEntriesAsync( new ListEntriesQuery( dirId ), null, ct ).ConfigureAwait( false ), rawUri );
 			return TextResult( rawUri, McpJsonSerialization.Serialize( dto ) );
 		}
 
-		if( host == "vault" && segments.Length == 3 && segments[ 0 ].Equals( "entries", StringComparison.OrdinalIgnoreCase )
-			&& int.TryParse( segments[ 1 ], NumberStyles.Integer, CultureInfo.InvariantCulture, out int entryId ) )
-		{
+		if( hostName == "vault"
+			&& segments.Length == 3
+			&& segments[ 0 ].Equals( "entries", StringComparison.OrdinalIgnoreCase )
+			&& int.TryParse( segments[ 1 ], NumberStyles.Integer, CultureInfo.InvariantCulture, out int entryId ) ) {
 			string facet = segments[ 2 ].ToLowerInvariant();
-			switch( facet )
-			{
-				case "history":
-				{
-					AuthorizeOperation( "pdm.entry_details", callContext );
-					IReadOnlyList<VersionHistoryDto> dto = Unwrap( await _host.Reads.GetEntryHistoryAsync( new EntryDetailQuery( entryId ), ct ).ConfigureAwait( false ), rawUri );
+			switch( facet ) {
+				case "history": {
+					this.AuthorizeOperation( "pdm.entry_details", callContext );
+					IReadOnlyList<VersionHistoryDto> dto = Unwrap( await this._host.Reads.GetEntryHistoryAsync( new EntryDetailQuery( entryId ), ct ).ConfigureAwait( false ), rawUri );
 					return TextResult( rawUri, McpJsonSerialization.Serialize( dto ) );
 				}
-				case "properties":
-				{
-					AuthorizeOperation( "pdm.entry_details", callContext );
-					IReadOnlyList<VersionPropertyDto> dto = Unwrap( await _host.Reads.GetEntryPropertiesAsync( new EntryDetailQuery( entryId ), ct ).ConfigureAwait( false ), rawUri );
+				case "properties": {
+					this.AuthorizeOperation( "pdm.entry_details", callContext );
+					IReadOnlyList<VersionPropertyDto> dto = Unwrap( await this._host.Reads.GetEntryPropertiesAsync( new EntryDetailQuery( entryId ), ct ).ConfigureAwait( false ), rawUri );
 					return TextResult( rawUri, McpJsonSerialization.Serialize( dto ) );
 				}
-				case "graph":
-				{
-					AuthorizeOperation( "pdm.dependency_graph", callContext );
+				case "graph": {
+					this.AuthorizeOperation( "pdm.dependency_graph", callContext );
 					GraphDirection dir = ParseDirectionQuery( uri.Query );
-					DependencyGraph dto = Unwrap( await _host.Graph.LoadAsync( [ entryId ], dir, ct ).ConfigureAwait( false ), rawUri );
+					DependencyGraph dto = Unwrap( await this._host.Graph.LoadAsync( [ entryId ], dir, ct ).ConfigureAwait( false ), rawUri );
 					return TextResult( rawUri, McpJsonSerialization.Serialize( dto ) );
 				}
 			}
 		}
 
-		if( host == "vault" && segments.Length == 3 && segments[ 0 ].Equals( "versions", StringComparison.OrdinalIgnoreCase )
+		if( hostName == "vault"
+			&& segments.Length == 3
+			&& segments[ 0 ].Equals( "versions", StringComparison.OrdinalIgnoreCase )
 			&& segments[ 2 ].Equals( "preview", StringComparison.OrdinalIgnoreCase )
-			&& int.TryParse( segments[ 1 ], NumberStyles.Integer, CultureInfo.InvariantCulture, out int versionId ) )
-		{
-			AuthorizeOperation( "pdm.get_preview", callContext );
-			PreviewImageDto? preview = Unwrap( await _host.Reads.GetPreviewImageAsync( new PreviewImageQuery( VersionId: versionId ), ct ).ConfigureAwait( false ), rawUri );
-			if( preview is null || preview.ImageBytes.Length == 0 )
+			&& int.TryParse( segments[ 1 ], NumberStyles.Integer, CultureInfo.InvariantCulture, out int versionId ) ) {
+			this.AuthorizeOperation( "pdm.get_preview", callContext );
+			PreviewImageDto? preview = Unwrap( await this._host.Reads.GetPreviewImageAsync( new PreviewImageQuery( VersionId: versionId ), ct ).ConfigureAwait( false ), rawUri );
+			if( preview is null || preview.ImageBytes.Length == 0 ) {
 				throw new McpProtocolException( $"Preview image not found for version {versionId}.", ModelContextProtocol.McpErrorCode.ResourceNotFound );
+			}
 
-			return new ReadResourceResult
-			{
+			return new ReadResourceResult {
 				Contents = [ BlobResourceContents.FromBytes( preview.ImageBytes, rawUri, preview.MimeType ) ],
 			};
 		}
@@ -198,12 +196,12 @@ public sealed class McpResourceHandler(
 
 	private void AuthorizeOperation( string operationName, PdmCallContext callContext )
 	{
-		if( !_host.Catalog.TryGet( operationName, out OperationDescriptor descriptor ) )
+		if( !this._host.Catalog.TryGet( operationName, out OperationDescriptor descriptor ) ) {
 			throw new McpProtocolException( $"Resource operation '{operationName}' is not enabled.", ModelContextProtocol.McpErrorCode.ResourceNotFound );
+		}
 
-		PdmResult auth = _host.PolicyGate.Authorize( descriptor, callContext, _host.Session );
-		if( !auth.IsSuccess )
-		{
+		PdmResult auth = PdmPolicyCommandGuard.Authorize( this._host.PolicyGate, descriptor, callContext, this._host.Session );
+		if( !auth.IsSuccess ) {
 			throw new McpProtocolException(
 				PdmErrorCatalog.SanitizeMessage( auth.Error ),
 				ModelContextProtocol.McpErrorCode.InvalidRequest );
@@ -212,8 +210,9 @@ public sealed class McpResourceHandler(
 
 	private static T Unwrap<T>( PdmResult<T> result, string uri )
 	{
-		if( result.IsSuccess )
+		if( result.IsSuccess ) {
 			return result.Value!;
+		}
 
 		ModelContextProtocol.McpErrorCode code = result.Error?.Code == PdmErrorCode.NotFound
 			? ModelContextProtocol.McpErrorCode.ResourceNotFound
@@ -221,32 +220,33 @@ public sealed class McpResourceHandler(
 		throw new McpProtocolException( $"{uri}: {PdmErrorCatalog.SanitizeMessage( result.Error )}", code );
 	}
 
-	private static ReadResourceResult TextResult( string uri, string json ) => new()
+	private static ReadResourceResult TextResult( string uri, string json )
 	{
-		Contents =
-		[
-			new TextResourceContents
-			{
-				Uri = uri,
-				MimeType = "application/json",
-				Text = json,
-			},
-		],
-	};
+		return new ReadResourceResult {
+			Contents =
+			[
+				new TextResourceContents
+				{
+					Uri = uri,
+					MimeType = "application/json",
+					Text = json,
+				},
+			],
+		};
+	}
 
 	private static GraphDirection ParseDirectionQuery( string query )
 	{
-		if( string.IsNullOrWhiteSpace( query ) )
+		if( string.IsNullOrWhiteSpace( query ) ) {
 			return GraphDirection.Both;
+		}
 
 		string trimmed = query.TrimStart( '?' );
-		foreach( string pair in trimmed.Split( '&', StringSplitOptions.RemoveEmptyEntries ) )
-		{
+		foreach( string pair in trimmed.Split( '&', StringSplitOptions.RemoveEmptyEntries ) ) {
 			string[] kv = pair.Split( '=', 2 );
 			if( kv.Length == 2
 				&& string.Equals( kv[ 0 ], "direction", StringComparison.OrdinalIgnoreCase )
-				&& Enum.TryParse( Uri.UnescapeDataString( kv[ 1 ] ), ignoreCase: true, out GraphDirection dir ) )
-			{
+				&& Enum.TryParse( Uri.UnescapeDataString( kv[ 1 ] ), ignoreCase: true, out GraphDirection dir ) ) {
 				return dir;
 			}
 		}

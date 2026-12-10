@@ -2,8 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 
-using HackPDM.Core.Configuration;
-using HackPDM.UI.Kernel.Hosting;
+using HackPDM.Full.Presentation.Configuration;
 
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,101 +13,112 @@ namespace HackPDM.Settings;
 /// <summary>Settings → Accessibility: typeface, size presets, fine-tune sliders, high-contrast, and row spacing.</summary>
 public sealed partial class AccessibilitySettingsView : Page
 {
-	private readonly FullTypographyService _typography = HackAppHost.Services.GetRequired<FullTypographyService>();
+	private readonly FullTypographyService _typography;
 	private bool _syncing;
 
-	public AccessibilitySettingsView()
+	public AccessibilitySettingsView( FullTypographyService typography )
 	{
-		InitializeComponent();
-		FontFamilyCombo.ItemsSource = AccessibilitySettings.FontChoices.Select( static f => f.DisplayName ).ToArray();
-		SyncFromSettings();
+		ArgumentNullException.ThrowIfNull( typography );
+		this._typography = typography;
+		this.InitializeComponent();
+		this.FontFamilyCombo.ItemsSource = AccessibilitySettings.FontChoices.Select( static f => f.DisplayName ).ToArray();
+		this.SyncFromSettings();
 	}
 
 	private void SyncFromSettings()
 	{
-		_syncing = true;
-		AccessibilitySettings s = _typography.Settings;
-		FontFamilyCombo.SelectedIndex = Array.FindIndex( AccessibilitySettings.FontChoices, f => f.Value == s.FontFamily );
-		TextSizeChoices.SelectedIndex = s.HasCustomOverrides ? -1 : (int)s.TextSize;
-		HighContrastToggle.IsOn = s.HighContrastText;
-		RowSpacingToggle.IsOn = s.ComfortableRowSpacing;
+		this._syncing = true;
+		AccessibilitySettings s = this._typography.Settings;
+		this.FontFamilyCombo.SelectedIndex = Array.FindIndex( AccessibilitySettings.FontChoices, f => f.Value == s.FontFamily );
+		this.TextSizeChoices.SelectedIndex = s.HasCustomOverrides ? -1 : ( int )s.TextSize;
+		this.HighContrastToggle.IsOn = s.HighContrastText;
+		this.RowSpacingToggle.IsOn = s.ComfortableRowSpacing;
 
-		ListFontSlider.Value = s.EffectiveListFontSize;
-		ChromeSlider.Value = s.EffectiveChromeFontSize;
-		RowHeightSlider.Value = s.EffectiveRowHeight;
-		TreeRowSlider.Value = s.EffectiveTreeRowHeight;
-		CellPadXSlider.Value = s.EffectiveCellPadX;
-		TrackingSlider.Value = s.EffectiveTracking;
-		UpdateHeaders( s );
-		_syncing = false;
+		this.ListFontSlider.Value = s.EffectiveListFontSize;
+		this.ChromeSlider.Value = s.EffectiveChromeFontSize;
+		this.RowHeightSlider.Value = s.EffectiveRowHeight;
+		this.TreeRowSlider.Value = s.EffectiveTreeRowHeight;
+		this.CellPadXSlider.Value = s.EffectiveCellPadX;
+		this.TrackingSlider.Value = s.EffectiveTracking;
+		this.UpdateHeaders( s );
+		this._syncing = false;
 	}
 
 	private void UpdateHeaders( AccessibilitySettings s )
 	{
-		ListFontSlider.Header = FormatPx( "List font", s.EffectiveListFontSize );
-		ChromeSlider.Header = FormatPx( "Chrome", s.EffectiveChromeFontSize );
-		RowHeightSlider.Header = FormatPx( "Row height", s.EffectiveRowHeight );
-		TreeRowSlider.Header = FormatPx( "Tree row", s.EffectiveTreeRowHeight );
-		CellPadXSlider.Header = FormatPx( "Cell pad X", s.EffectiveCellPadX );
+		this.ListFontSlider.Header = FormatPx( "List font", s.EffectiveListFontSize );
+		this.ChromeSlider.Header = FormatPx( "Chrome", s.EffectiveChromeFontSize );
+		this.RowHeightSlider.Header = FormatPx( "Row height", s.EffectiveRowHeight );
+		this.TreeRowSlider.Header = FormatPx( "Tree row", s.EffectiveTreeRowHeight );
+		this.CellPadXSlider.Header = FormatPx( "Cell pad X", s.EffectiveCellPadX );
 		double tr = Math.Round( s.EffectiveTracking, 3 );
-		TrackingSlider.Header = tr == 0 ? "Tracking · 0em" : string.Create( CultureInfo.InvariantCulture, $"Tracking · {( tr > 0 ? "+" : "" )}{tr:0.###}em" );
+		this.TrackingSlider.Header = tr == 0
+			? "Tracking · 0em"
+			: string.Create( CultureInfo.InvariantCulture, $"Tracking · {( tr > 0 ? "+" : "" )}{tr:0.###}em" );
 	}
 
 	private static string FormatPx( string label, double v )
-		=> string.Create( CultureInfo.InvariantCulture, $"{label} · {Math.Round( v, 1 ):0.#}px" );
+	{
+		return string.Create( CultureInfo.InvariantCulture, $"{label} · {Math.Round( v, 1 ):0.#}px" );
+	}
 
 	private void FontFamilyCombo_SelectionChanged( object sender, SelectionChangedEventArgs e )
 	{
-		int idx = FontFamilyCombo.SelectedIndex;
-		if( _syncing || idx < 0 || idx >= AccessibilitySettings.FontChoices.Length )
+		int idx = this.FontFamilyCombo.SelectedIndex;
+		if( this._syncing || idx < 0 || idx >= AccessibilitySettings.FontChoices.Length ) {
 			return;
-		_typography.SetFontFamily( AccessibilitySettings.FontChoices[ idx ].Value );
+		}
+		this._typography.SetFontFamily( AccessibilitySettings.FontChoices[ idx ].Value );
 	}
 
 	private void TextSizeChoices_SelectionChanged( object sender, SelectionChangedEventArgs e )
 	{
-		if( _syncing || TextSizeChoices.SelectedItem is not RadioButton { Tag: string tag }
-			|| !Enum.TryParse( tag, out TextSize size ) )
+		if( this._syncing || this.TextSizeChoices.SelectedItem is not RadioButton { Tag: string tag }
+			|| !Enum.TryParse( tag, out TextSize size ) ) {
 			return;
-		_typography.SetTextSize( size );
-		SyncFromSettings();
+		}
+		this._typography.SetTextSize( size );
+		this.SyncFromSettings();
 	}
 
 	private void Slider_ValueChanged( object sender, RangeBaseValueChangedEventArgs e )
 	{
-		if( _syncing )
+		if( this._syncing ) {
 			return;
+		}
 		double val = e.NewValue;
-		_typography.UpdateTuning( s =>
-		{
-			if( ReferenceEquals( sender, ListFontSlider ) )
+		this._typography.UpdateTuning( s => {
+			if( ReferenceEquals( sender, this.ListFontSlider ) ) {
 				s.ListFontSize = Math.Round( val * 2 ) / 2;
-			else if( ReferenceEquals( sender, ChromeSlider ) )
+			} else if( ReferenceEquals( sender, this.ChromeSlider ) ) {
 				s.ChromeFontSize = Math.Round( val * 2 ) / 2;
-			else if( ReferenceEquals( sender, RowHeightSlider ) )
+			} else if( ReferenceEquals( sender, this.RowHeightSlider ) ) {
 				s.RowHeightOverride = Math.Round( val );
-			else if( ReferenceEquals( sender, TreeRowSlider ) )
+			} else if( ReferenceEquals( sender, this.TreeRowSlider ) ) {
 				s.TreeRowHeight = Math.Round( val );
-			else if( ReferenceEquals( sender, CellPadXSlider ) )
+			} else if( ReferenceEquals( sender, this.CellPadXSlider ) ) {
 				s.CellPadX = Math.Round( val );
-			else if( ReferenceEquals( sender, TrackingSlider ) )
+			} else if( ReferenceEquals( sender, this.TrackingSlider ) ) {
 				s.Tracking = Math.Round( val, 3 );
+			}
 		} );
-		_syncing = true;
-		TextSizeChoices.SelectedIndex = -1;
-		UpdateHeaders( _typography.Settings );
-		_syncing = false;
+		this._syncing = true;
+		this.TextSizeChoices.SelectedIndex = -1;
+		this.UpdateHeaders( this._typography.Settings );
+		this._syncing = false;
 	}
 
 	private void HighContrastToggle_Toggled( object sender, RoutedEventArgs e )
 	{
-		if( !_syncing )
-			_typography.SetHighContrastText( HighContrastToggle.IsOn );
+		if( !this._syncing ) {
+			this._typography.SetHighContrastText( this.HighContrastToggle.IsOn );
+		}
 	}
 
 	private void RowSpacingToggle_Toggled( object sender, RoutedEventArgs e )
 	{
-		if( !_syncing )
-			_typography.SetComfortableRowSpacing( RowSpacingToggle.IsOn );
+		if( !this._syncing ) {
+			this._typography.SetComfortableRowSpacing( this.RowSpacingToggle.IsOn );
+		}
 	}
 }

@@ -30,9 +30,18 @@ public sealed class PdmAdapterHostBuilderTests
 			Assert.NotNull( host.Workflow );
 			Assert.NotNull( host.Graph );
 			Assert.NotNull( host.Events );
+			Assert.NotNull( host.PolicyEvaluators );
 			Assert.NotNull( host.PolicyGate );
+			Assert.NotNull( host.CallContext );
+			Assert.NotNull( host.WorkflowInterceptors );
+			Assert.NotNull( host.ReadInterceptors );
+			Assert.NotNull( host.DocumentParsers );
+			Assert.NotNull( host.WatcherNoiseFilters );
+			Assert.NotNull( host.PreviewValidators );
 			Assert.NotNull( host.Catalog );
 			Assert.NotNull( host.Jobs );
+
+			Assert.True( host.PolicyEvaluators.TryGet( CoreSafetyPolicyEvaluator.BuiltInPolicyId, out _ ) );
 
 			Assert.Equal( PdmExecutionPolicy.HeadlessSafeDefault, host.Session.Policy );
 			Assert.True( host.Catalog.TryGet( "pdm.dependency_graph", out _ ) );
@@ -94,6 +103,60 @@ public sealed class PdmAdapterHostBuilderTests
 			HackLogger.ResetToDefaults();
 			if( Directory.Exists( logDir ) )
 				Directory.Delete( logDir, recursive: true );
+		}
+	}
+
+	[Fact]
+	public async Task WithPolicyEvaluator_EnforcesMonotonicCustomPolicy_AndCannotRemoveCoreSafetyEvaluator()
+	{
+		await using PdmAdapterHost host = new PdmAdapterHostBuilder()
+			.WithPolicy( PdmExecutionPolicy.HeadlessSafeDefault )
+			.WithSessionContext( new FakeSessionContext( PdmExecutionPolicy.HeadlessSafeDefault ) )
+			.WithReadClient( new FakeReadClient() )
+			.WithWorkflowService( new FakeWorkflowService() )
+			.WithPolicyEvaluator( new DenyCheckoutPolicyEvaluator() )
+			.Build();
+
+		Assert.Throws<InvalidOperationException>( () => host.PolicyEvaluators.Remove( CoreSafetyPolicyEvaluator.BuiltInPolicyId ) );
+
+		Assert.True( host.Catalog.TryGet( "pdm.execute_checkout", out OperationDescriptor executeCheckout ) );
+		Assert.True( host.Catalog.TryGet( "pdm.plan_checkout", out OperationDescriptor planCheckout ) );
+		Assert.True( host.Catalog.TryGet( "pdm.execute_get_latest", out OperationDescriptor executeGetLatest ) );
+
+		PdmCallContext call = new( "call-1", "test-user", "sdk" );
+		PdmResult checkoutDenied = host.PolicyGate.Authorize( executeCheckout, call, host.Session, new ExecuteCheckoutCommand( [ 1 ] ) );
+		Assert.False( checkoutDenied.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, checkoutDenied.Error?.Code );
+		Assert.Contains( "custom-deny-checkout", checkoutDenied.Error?.Message, StringComparison.Ordinal );
+
+		PdmResult planAllowed = host.PolicyGate.Authorize( planCheckout, call, host.Session, new PlanCheckoutRequest( [ 1 ] ) );
+		Assert.True( planAllowed.IsSuccess );
+
+		// Custom evaluator returns Success for get_latest, yet CoreSafetyPolicyEvaluator still enforces AllowDestructive=false.
+		PdmResult destructiveDenied = host.PolicyGate.Authorize(
+			executeGetLatest,
+			call,
+			host.Session,
+			new ExecuteGetLatestCommand( EntryIds: [ 1 ], OverwriteLocalModified: true ) );
+		Assert.False( destructiveDenied.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, destructiveDenied.Error?.Code );
+	}
+
+	private sealed class DenyCheckoutPolicyEvaluator : IPdmPolicyEvaluator
+	{
+		public string PolicyId => "test.deny-checkout";
+		public int Priority => 10;
+
+		public PdmResult Evaluate(
+			OperationDescriptor operation,
+			PdmCallContext call,
+			IPdmSessionContext session,
+			object? command )
+		{
+			if( string.Equals( operation.Name, "pdm.execute_checkout", StringComparison.OrdinalIgnoreCase ) ) {
+				return PdmResult.Failure( PdmErrorCode.PolicyDenied, "Blocked by custom-deny-checkout evaluator." );
+			}
+			return PdmResult.Success();
 		}
 	}
 

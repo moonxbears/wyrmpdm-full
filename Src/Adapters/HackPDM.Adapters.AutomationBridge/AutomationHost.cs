@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Text.Json;
 
 using HackPDM.Core.Application;
 using HackPDM.Core.Configuration;
@@ -6,104 +6,99 @@ using HackPDM.Core.Contracts;
 using HackPDM.Core.Primitives;
 using HackPDM.Core.Services;
 using HackPDM.Presentation.Contracts;
+using HackPDM.Presentation.Navigation;
 using HackPDM.Presentation.State;
+using HackPDM.UI.Contracts;
 
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Navigation;
 
 namespace HackPDM.Adapters.AutomationBridge;
 
 /// <summary>
-/// Implements <see cref="IUiAutomationBootstrap"/> for the desktop head: registers Core/PDM and UI
-/// automation commands, bridges domain/UI events to <see cref="AutomationEventHub"/>, loads optional
-/// plugins, and manages the deferred <see cref="AutomationBridgeServer"/> lifecycle.
+/// Implements <see cref="IUiAutomationBootstrap"/> for the desktop head: registers Core/PDM, UI, and
+/// <see cref="IAutomationCommandRegistry"/> commands, bridges typed domain/UI events to
+/// <see cref="AutomationEventHub"/>, and manages the deferred <see cref="AutomationBridgeServer"/> lifecycle.
 /// </summary>
 public sealed class AutomationHost(
 	IEditionServiceProvider services,
-	AutomationAwareDialogService? dialogService = null,
-	AutomationWindows? windows = null ) : IUiAutomationBootstrap
+	AutomationRegistry? registry = null,
+	AutomationDialogTracker? dialogs = null,
+	AutomationWindows? windows = null ) : IUiAutomationBootstrap, IAsyncDisposable
 {
 	private const string LogCategory = "Automation";
 
+	private readonly IEditionServiceProvider _services = services ?? throw new ArgumentNullException( nameof( services ) );
+	private readonly AutomationRegistry _registry = registry ?? new AutomationRegistry();
+	private readonly AutomationDialogTracker _dialogs = dialogs ?? new AutomationDialogTracker();
+	private readonly AutomationWindows _windows = windows ?? new AutomationWindows();
 	private readonly CancellationTokenSource _shutdown = new();
 	private readonly Lock _stopGate = new();
+	private readonly Lock _externalCmdGate = new();
+	private readonly HashSet<string> _syncedExternalCommands = new( StringComparer.OrdinalIgnoreCase );
 	private readonly List<Action> _detachActions = [];
-	private readonly AutomationWindows _windows = windows ?? AutomationWindows.Shared;
 	private AutomationBridgeServer? _bridge;
 	private Task? _stopTask;
 	private int _initialized;
 
-	public AutomationRegistry Registry => AutomationRegistry.Shared;
+	public AutomationRegistry Registry => this._registry;
 	public AutomationOptions Options { get; private set; } = new();
-	public AutomationBridgeServer? Bridge => _bridge;
+	public AutomationBridgeServer? Bridge => this._bridge;
 
 	public void Initialize( object mainWindowObj )
 	{
-		if( mainWindowObj is not Window mainWindow )
+		if( mainWindowObj is not Window mainWindow ) {
 			throw new ArgumentException( "Expected a Microsoft.UI.Xaml.Window instance.", nameof( mainWindowObj ) );
-		if( Interlocked.Exchange( ref _initialized, 1 ) != 0 )
+		}
+		if( Interlocked.Exchange( ref this._initialized, 1 ) != 0 ) {
 			return;
+		}
 
-		try
-		{
-			_windows.MainWindow = mainWindow;
+		try {
+			this._windows.MainWindow = mainWindow;
+			UiThread.AttachWindows( this._windows );
 			UiThread.AttachDispatcher( mainWindow.DispatcherQueue );
-			ViewModelAutomation.AttachServices( services );
+			UiInspector.AttachWindows( this._windows );
 
-			Options = AutomationOptions.FromEnvironment( services.Pdm.Settings );
-			AutomationRegistry registry = Registry;
-			registry.Policy = Options.Policy;
-			registry.IsUiAvailable = () => _windows.MainWindow?.Content is not null;
-			registry.IsLoggedIn = () => services.Pdm.Session.Current.IsAuthenticated;
+			this.Options = AutomationOptions.FromEnvironment( this._services.Pdm.Settings );
+			this._registry.Policy = this.Options.Policy;
+			this._registry.IsUiAvailable = () => this._windows.MainWindow?.Content is not null;
+			this._registry.IsLoggedIn = () => this._services.Pdm.Session.Current.IsAuthenticated;
 
-			PdmAutomationCommands.Register( registry, new PdmAutomationServices
-			{
-				Workflow = () => services.Pdm.Workflow,
-				Reads = services.Pdm.Reads,
-				Session = services.Pdm.Session,
-				DesktopShell = services.GetOptional<IDesktopShellService>(),
-				Settings = services.Pdm.Settings,
-				LoginSession = services.GetOptional<LoginSession>(),
-				TrackOperation = TrackOperationAsync,
-				CancelOperation = () =>
-				{
-					if( services.GetOptional<IOperationReporter>() is { } reporter )
-					{
-						if( reporter.GetType().GetMethod( "CancelSilent", BindingFlags.Instance | BindingFlags.Public ) is { } silent )
-							silent.Invoke( reporter, null );
-						else
-							reporter.Cancel();
-					}
-				},
-				AfterStateChange = () =>
-				{
-					if( services.GetOptional<FileManagerState>() is { } state )
+			PdmAutomationCommands.Register( this._registry, new PdmAutomationServices {
+				Workflow = () => this._services.Pdm.Workflow,
+				Reads = this._services.Pdm.Reads,
+				Session = this._services.Pdm.Session,
+				DesktopShell = this._services.GetOptional<IDesktopShellService>(),
+				Settings = this._services.Pdm.Settings,
+				LoginSession = this._services.GetOptional<LoginSession>(),
+				TrackOperation = this.TrackOperationAsync,
+				CancelOperation = this.CancelOperationSilent,
+				AfterStateChange = () => {
+					if( this._services.GetOptional<FileManagerState>() is { } state ) {
 						_ = UiThread.RunAsync( () => state.MarkStale( FileManagerRefresh.All ) );
+					}
 				},
 			} );
 
-			UiAutomationCommands.Register( registry, services, dialogService );
+			UiAutomationCommands.Register( this._registry, this._services, this._windows, this._dialogs );
+			this.SyncExternalAutomationCommands();
 
-			_windows.TrackWindow( mainWindow );
-			HookEvents( mainWindow, registry );
-			AutomationPluginLoader.LoadFromEnvironment(
-				new AutomationPluginContext { Registry = registry, Options = Options, Shutdown = _shutdown.Token } );
+			this._windows.TrackWindow( mainWindow );
+			this.HookEvents( mainWindow );
 
-			if( Options.BridgeEnabled )
-				StartBridgeDeferred( mainWindow, registry );
+			if( this.Options.BridgeEnabled ) {
+				this.StartBridgeDeferred( mainWindow );
+			}
 
-			string bridgeNote = Options.BridgeEnabled
-				? $"on (pipe '{Options.PipeName}', deferred until first frame)"
+			string bridgeNote = this.Options.BridgeEnabled
+				? $"on (pipe '{this.Options.PipeName}', deferred until first frame)"
 				: "off";
 			HackLogger.Info(
 				LogCategory,
-				$"Automation ready: {registry.Count} commands, bridge {bridgeNote}, "
-				+ $"policy readOnly={Options.Policy.ReadOnly} destructive={Options.Policy.AllowDestructive}" );
-		}
-		catch( Exception ex )
-		{
+				$"Automation ready: {this._registry.Count} commands, bridge {bridgeNote}, "
+				+ $"policy readOnly={this.Options.Policy.ReadOnly} destructive={this.Options.Policy.AllowDestructive}" );
+		} catch( Exception ex ) {
 			HackLogger.Error( LogCategory, $"Automation setup failed: {ex.Message}", ex );
 		}
 	}
@@ -111,69 +106,152 @@ public sealed class AutomationHost(
 	public Task StopAsync( CancellationToken ct = default )
 	{
 		Task stopTask;
-		lock( _stopGate )
-			stopTask = _stopTask ??= StopCoreAsync();
+		lock( this._stopGate ) {
+			stopTask = this._stopTask ??= this.StopCoreAsync();
+		}
 		return ct.CanBeCanceled ? stopTask.WaitAsync( ct ) : stopTask;
 	}
 
-	public void Stop() => _ = StopAsync();
-
-	private void StartBridgeDeferred( Window mainWindow, AutomationRegistry registry )
+	public void Stop()
 	{
-		AutomationBridgeServer bridge = new( registry, Options );
-		lock( _stopGate )
-		{
-			if( _stopTask is not null )
-			{
+		_ = this.StopAsync();
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		await this.StopAsync().ConfigureAwait( false );
+	}
+
+	/// <summary>
+	/// Synchronizes module-contributed <see cref="AutomationCommandDescriptor"/> entries from
+	/// <see cref="IAutomationCommandRegistry"/> into <see cref="AutomationRegistry"/> cleanly.
+	/// </summary>
+	internal static void SyncExternalCommands(
+		AutomationRegistry registry,
+		IAutomationCommandRegistry externalRegistry,
+		Lock syncGate,
+		HashSet<string> trackedNames )
+	{
+		ArgumentNullException.ThrowIfNull( registry );
+		ArgumentNullException.ThrowIfNull( externalRegistry );
+		if( syncGate is null ) {
+			throw new ArgumentNullException( nameof( syncGate ) );
+		}
+		ArgumentNullException.ThrowIfNull( trackedNames );
+
+		IReadOnlyList<AutomationCommandDescriptor> current = externalRegistry.GetAll();
+		HashSet<string> activeNames = new( StringComparer.OrdinalIgnoreCase );
+
+		lock( syncGate ) {
+			for( int i = 0; i < current.Count; i++ ) {
+				AutomationCommandDescriptor desc = current[ i ];
+				string name = BuildCanonicalCommandName( desc.Category, desc.Action );
+				activeNames.Add( name );
+				trackedNames.Add( name );
+
+				registry.Register(
+					name,
+					$"{desc.Category}.{desc.Action}",
+					desc.Description,
+					schema: null,
+					AutomationHints.None,
+					( args, _, ct ) => {
+						JsonElement? payload = args.Raw.ValueKind == JsonValueKind.Object ? args.Raw : null;
+						return desc.Handler( payload, ct );
+					} );
+			}
+
+			List<string>? removed = null;
+			foreach( string existing in trackedNames ) {
+				if( !activeNames.Contains( existing ) ) {
+					removed ??= [];
+					removed.Add( existing );
+				}
+			}
+
+			if( removed is not null ) {
+				for( int i = 0; i < removed.Count; i++ ) {
+					registry.Unregister( removed[ i ] );
+					trackedNames.Remove( removed[ i ] );
+				}
+			}
+		}
+	}
+
+	private static string BuildCanonicalCommandName( string category, string action )
+	{
+		return $"{category.Trim().ToLowerInvariant()}.{action.Trim().ToLowerInvariant()}";
+	}
+
+	private void SyncExternalAutomationCommands()
+	{
+		SyncExternalCommands(
+			this._registry,
+			this._services.AutomationCommands,
+			this._externalCmdGate,
+			this._syncedExternalCommands );
+	}
+
+	private void CancelOperationSilent()
+	{
+		if( this._services.GetOptional<IOperationReporterEvents>() is { } reporterEvents ) {
+			reporterEvents.CancelSilent();
+		} else {
+			this._services.GetOptional<IOperationReporter>()?.Cancel();
+		}
+	}
+
+	private void StartBridgeDeferred( Window mainWindow )
+	{
+		AutomationBridgeServer bridge = new( this._registry, this.Options );
+		lock( this._stopGate ) {
+			if( this._stopTask is not null ) {
 				_ = Task.Run( () => AutomationSafe.WaitQuietAsync( bridge.DisposeAsync().AsTask(), 2 ) );
 				return;
 			}
-			_bridge = bridge;
+			this._bridge = bridge;
 		}
 
 		void EnqueueStart()
 		{
-			if( _shutdown.IsCancellationRequested )
+			if( this._shutdown.IsCancellationRequested ) {
 				return;
-			if( !mainWindow.DispatcherQueue.TryEnqueue( DispatcherQueuePriority.Low, () => TryStartDeferredBridge( bridge ) ) )
-				TryStartDeferredBridge( bridge );
+			}
+			if( !mainWindow.DispatcherQueue.TryEnqueue( DispatcherQueuePriority.Low, () => this.TryStartDeferredBridge( bridge ) ) ) {
+				this.TryStartDeferredBridge( bridge );
+			}
 		}
 
-		if( mainWindow.Content is not FrameworkElement { IsLoaded: false } root )
-		{
+		if( mainWindow.Content is not FrameworkElement { IsLoaded: false } root ) {
 			EnqueueStart();
 			return;
 		}
 
 		RoutedEventHandler? onLoaded = null;
-		onLoaded = ( _, _ ) =>
-		{
+		onLoaded = ( _, _ ) => {
 			root.Loaded -= onLoaded;
 			EnqueueStart();
 		};
 		root.Loaded += onLoaded;
-		if( !TryRegisterDetach( [ DetachOnUi( mainWindow.DispatcherQueue, () => root.Loaded -= onLoaded ) ] ) )
+		if( !this.TryRegisterDetach( [ DetachOnUi( mainWindow.DispatcherQueue, () => root.Loaded -= onLoaded ) ] ) ) {
 			root.Loaded -= onLoaded;
+		}
 	}
 
 	private void TryStartDeferredBridge( AutomationBridgeServer bridge )
 	{
-		if( _shutdown.IsCancellationRequested )
+		if( this._shutdown.IsCancellationRequested ) {
 			return;
-		lock( _stopGate )
-		{
-			if( _stopTask is not null || !ReferenceEquals( _bridge, bridge ) )
+		}
+		lock( this._stopGate ) {
+			if( this._stopTask is not null || !ReferenceEquals( this._bridge, bridge ) ) {
 				return;
+			}
 		}
-		try
-		{
+		try {
 			bridge.Start();
-		}
-		catch( ObjectDisposedException )
-		{
-		}
-		catch( Exception ex )
-		{
+		} catch( ObjectDisposedException ) {
+		} catch( Exception ex ) {
 			HackLogger.Error( LogCategory, $"Deferred automation bridge start failed: {ex.Message}", ex );
 		}
 	}
@@ -181,61 +259,51 @@ public sealed class AutomationHost(
 	private async Task StopCoreAsync()
 	{
 		Action[] detach;
-		lock( _stopGate )
-		{
-			detach = [ .. _detachActions ];
-			_detachActions.Clear();
+		lock( this._stopGate ) {
+			detach = [ .. this._detachActions ];
+			this._detachActions.Clear();
 		}
-		foreach( Action action in detach )
+		foreach( Action action in detach ) {
 			RunWarned( action, "Failed to detach automation event handler" );
+		}
 
-		AutomationBridgeServer? bridge = Interlocked.Exchange( ref _bridge, null );
+		AutomationBridgeServer? bridge = Interlocked.Exchange( ref this._bridge, null );
 		bridge?.CleanupDiscoveryFile();
-		RunWarned( _shutdown.Cancel, "Error cancelling automation shutdown", ignoreDisposed: true );
+		RunWarned( this._shutdown.Cancel, "Error cancelling automation shutdown", ignoreDisposed: true );
 
-		if( bridge is not null )
+		if( bridge is not null ) {
 			await Task.Run( () => DisposeBridgeAsync( bridge ) ).ConfigureAwait( false );
+		}
+
+		RunWarned( this._shutdown.Dispose, "Error disposing automation shutdown token", ignoreDisposed: true );
 	}
 
 	private static async Task DisposeBridgeAsync( AutomationBridgeServer bridge )
 	{
-		try
-		{
+		try {
 			await bridge.DisposeAsync().AsTask().WaitAsync( TimeSpan.FromSeconds( 2 ) ).ConfigureAwait( false );
-		}
-		catch( TimeoutException ex )
-		{
+		} catch( TimeoutException ex ) {
 			HackLogger.Warn( LogCategory, $"Timed out stopping automation bridge: {ex.Message}" );
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( LogCategory, $"Error stopping automation bridge: {ex.Message}", ex );
 		}
 	}
 
 	private async Task<OperationOutcome> TrackOperationAsync( Func<Task> operation )
 	{
-		IOperationReporter? reporter = services.GetOptional<IOperationReporter>();
-		MethodInfo? beginScope = reporter?.GetType().GetMethod( "BeginTrackingScope", BindingFlags.Instance | BindingFlags.Public );
-		if( beginScope?.Invoke( reporter, null ) is IDisposable scope )
-		{
-			using( scope )
-			{
-				await operation().ConfigureAwait( false );
-				bool ok = scope.GetType().GetProperty( "CompletedWithoutErrors" )?.GetValue( scope ) is true;
-				bool err = scope.GetType().GetProperty( "HasErrors" )?.GetValue( scope ) is true;
-				bool can = scope.GetType().GetProperty( "WasCancelled" )?.GetValue( scope ) is true;
-				return new OperationOutcome( ok, err, can );
-			}
+		if( this._services.GetOptional<IOperationReporterEvents>() is { } reporterEvents ) {
+			using IOperationTrackingScope scope = reporterEvents.BeginTrackingScope();
+			await operation().ConfigureAwait( false );
+			return new OperationOutcome( scope.CompletedWithoutErrors, scope.HasErrors, scope.WasCancelled );
 		}
 
 		await operation().ConfigureAwait( false );
 		return new OperationOutcome( true, false, false );
 	}
 
-	private void HookEvents( Window mainWindow, AutomationRegistry registry )
+	private void HookEvents( Window mainWindow )
 	{
-		AutomationEventHub events = registry.Events;
+		AutomationEventHub events = this._registry.Events;
 		List<Action> detach = [];
 
 		void Sub<THandler>( Action<THandler> add, Action<THandler> remove, THandler handler )
@@ -244,50 +312,53 @@ public sealed class AutomationHost(
 			detach.Add( () => remove( handler ) );
 		}
 
-		if( services.GetOptional<IOperationReporter>() is { } reporter
-			&& reporter.GetType().GetEvent( "Logged" ) is { } loggedEvent )
-		{
-			Action<StatusMessage, string> handler = ( status, message ) =>
-				events.Publish( "status.log", new { status = status.ToString(), message } );
-			loggedEvent.AddEventHandler( reporter, handler );
-			detach.Add( () => loggedEvent.RemoveEventHandler( reporter, handler ) );
+		Sub<Action>(
+			h => this._services.AutomationCommands.Changed += h,
+			h => this._services.AutomationCommands.Changed -= h,
+			this.SyncExternalAutomationCommands );
+
+		if( this._services.GetOptional<IOperationReporterEvents>() is { } reporterEvents ) {
+			Sub<Action<StatusMessage, string>>(
+				h => reporterEvents.Logged += h,
+				h => reporterEvents.Logged -= h,
+				( status, message ) => events.Publish( "status.log", new { status = status.ToString(), message } ) );
 		}
 
-		if( services.GetOptional<LoginSession>() is { } loginSession )
-		{
+		if( this._services.GetOptional<LoginSession>() is { } loginSession ) {
 			Sub<Action<BasicStatusMessage>>(
-				h => loginSession.MessageLogged += h, h => loginSession.MessageLogged -= h,
+				h => loginSession.MessageLogged += h,
+				h => loginSession.MessageLogged -= h,
 				m => events.Publish( "session.message", new { status = m.Status.ToString(), m.Category, m.Message } ) );
 		}
 
 		Sub<Action<int, Window, bool>>(
-			h => _windows.Changed += h, h => _windows.Changed -= h,
+			h => this._windows.Changed += h,
+			h => this._windows.Changed -= h,
 			( id, window, opened ) => events.Publish(
 				opened ? "window.opened" : "window.closed",
 				new { windowId = id, title = AutomationSafe.TryGet( () => window.Title ) } ) );
 
-		if( UiAutomationCommands.FindNavFrame() is { } frame )
-		{
-			NavigatedEventHandler onNavigated = ( _, e ) => events.Publish(
-				"ui.navigated", new { page = e.SourcePageType?.Name } );
-			frame.Navigated += onNavigated;
-			detach.Add( DetachOnUi( mainWindow.DispatcherQueue, () => frame.Navigated -= onNavigated ) );
+		if( this._services.GetOptional<IUiShellHost>() is { } shellHost ) {
+			Action<NavPageId?, Type?> onNavigated = ( pageId, pageType ) => events.Publish(
+				"ui.navigated",
+				new { page = pageType?.Name, pageId = pageId?.Value } );
+			shellHost.Navigated += onNavigated;
+			detach.Add( DetachOnUi( mainWindow.DispatcherQueue, () => shellHost.Navigated -= onNavigated ) );
 		}
 
 		Sub<Action<IReadOnlyList<LocalFileChange>>>(
-			h => services.Pdm.LocalFiles.Changed += h, h => services.Pdm.LocalFiles.Changed -= h,
-			batch => events.Publish( "vault.changed", new
-			{
+			h => this._services.Pdm.LocalFiles.Changed += h,
+			h => this._services.Pdm.LocalFiles.Changed -= h,
+			batch => events.Publish( "vault.changed", new {
 				count = batch.Count,
 				changes = batch.Take( 25 ).Select( static c => new { kind = c.Kind.ToString(), path = c.FullPath } ).ToList(),
 			} ) );
 
 		Sub<Action<AutomationCommandInfo, AutomationContext, AutomationResult>>(
-			h => registry.Invoked += h, h => registry.Invoked -= h,
-			( info, ctx, result ) =>
-			{
-				if( !info.IsReadOnly )
-				{
+			h => this._registry.Invoked += h,
+			h => this._registry.Invoked -= h,
+			( info, ctx, result ) => {
+				if( !info.IsReadOnly ) {
 					events.Publish(
 						"automation.invoked",
 						new { command = info.Name, caller = ctx.Caller, ok = result.Ok, error = result.ErrorCode },
@@ -295,44 +366,41 @@ public sealed class AutomationHost(
 				}
 			} );
 
-		if( !TryRegisterDetach( detach ) )
-		{
-			foreach( Action action in detach )
+		if( !this.TryRegisterDetach( detach ) ) {
+			foreach( Action action in detach ) {
 				AutomationSafe.RunQuiet( action );
+			}
 		}
 	}
 
 	private static Action DetachOnUi( DispatcherQueue queue, Action remove )
-		=> () =>
-		{
-			if( queue.HasThreadAccess )
+	{
+		return () => {
+			if( queue.HasThreadAccess ) {
 				AutomationSafe.RunQuiet( remove );
-			else
+			} else {
 				queue.TryEnqueue( () => AutomationSafe.RunQuiet( remove ) );
+			}
 		};
+	}
 
 	private bool TryRegisterDetach( IEnumerable<Action> detach )
 	{
-		lock( _stopGate )
-		{
-			if( _stopTask is not null )
+		lock( this._stopGate ) {
+			if( this._stopTask is not null ) {
 				return false;
-			_detachActions.AddRange( detach );
+			}
+			this._detachActions.AddRange( detach );
 			return true;
 		}
 	}
 
 	private static void RunWarned( Action action, string prefix, bool ignoreDisposed = false )
 	{
-		try
-		{
+		try {
 			action();
-		}
-		catch( ObjectDisposedException ) when( ignoreDisposed )
-		{
-		}
-		catch( Exception ex )
-		{
+		} catch( ObjectDisposedException ) when( ignoreDisposed ) {
+		} catch( Exception ex ) {
 			HackLogger.Warn( LogCategory, $"{prefix}: {ex.Message}", ex );
 		}
 	}

@@ -1,9 +1,7 @@
 using System;
 
 using HackPDM.Controls;
-using HackPDM.Core.Configuration;
 using HackPDM.Infrastructure;
-using HackPDM.UI.Kernel.Hosting;
 
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,7 +14,7 @@ namespace HackPDM.Settings;
 /// <summary>Displays the Odoo server's registered <c>hp.type</c> extensions/categories and <c>hp.entry.name.filter</c> ignore rules.</summary>
 public sealed partial class OdooFileTypeManagerView : Page
 {
-	private static readonly TableColumnSpec[] TypeCols =
+	private static readonly TableColumnSpec[] s_typeCols =
 	[
 		new( "Extension", "TypeExtensionCell", 115, SortMemberPath: "Extension" ),
 		new( "Category", "TypeCategoryCell", 170, SortMemberPath: "Category" ),
@@ -24,14 +22,14 @@ public sealed partial class OdooFileTypeManagerView : Page
 		new( "Description", "TypeDescriptionCell", SortMemberPath: "Description" ),
 	];
 
-	private static readonly TableColumnSpec[] FilterCols =
+	private static readonly TableColumnSpec[] s_filterCols =
 	[
 		new( "Pattern", "FilterProtoCell", 160, SortMemberPath: "Proto" ),
 		new( "Regular Expression", "FilterRegexCell", 240, SortMemberPath: "RegEx" ),
 		new( "Description", "FilterDescriptionCell", SortMemberPath: "Description" ),
 	];
 
-	private static readonly TableColumnSpec[] UnknownCols =
+	private static readonly TableColumnSpec[] s_unknownCols =
 	[
 		new( "Extension", "UnknownExtensionCell", 140, SortMemberPath: "Extension" ),
 		new( "Files", "UnknownCountCell", 90, SortMemberPath: "FileCount" ),
@@ -40,75 +38,84 @@ public sealed partial class OdooFileTypeManagerView : Page
 
 	private WeakReference<Window>? _windowRef;
 
-	public OdooFileTypeManagerViewModel ViewModel { get; } = new(
-		HackAppHost.Services.Pdm.Reads,
-		HackAppHost.Services.GetOptional<LoginSession>(),
-		HackAppHost.Services.Pdm.OperationLock );
+	public OdooFileTypeManagerViewModel ViewModel { get; }
 
-	public OdooFileTypeManagerView()
+	public OdooFileTypeManagerView( OdooFileTypeManagerViewModel viewModel )
 	{
-		InitializeComponent();
-		TableColumns.Populate( FileTypesTable, Resources, TypeCols );
-		TableColumns.Populate( EntryFiltersTable, Resources, FilterCols );
-		TableColumns.Populate( UnknownExtensionsTable, Resources, UnknownCols );
-		ViewModel.UnknownExtensionsScanCompleted += OnUnknownExtensionsScanCompleted;
-		KeyDown += OnPageKeyDown;
+		ArgumentNullException.ThrowIfNull( viewModel );
+		this.ViewModel = viewModel;
+		this.InitializeComponent();
+		TableColumns.Populate( this.FileTypesTable, this.Resources, s_typeCols );
+		TableColumns.Populate( this.EntryFiltersTable, this.Resources, s_filterCols );
+		TableColumns.Populate( this.UnknownExtensionsTable, this.Resources, s_unknownCols );
+		this.ViewModel.UnknownExtensionsScanCompleted += this.OnUnknownExtensionsScanCompleted;
+		this.KeyDown += this.OnPageKeyDown;
 		OperationLockedViewModelBase.BindLifecycle(
 			this,
-			ViewModel,
-			onLoaded: () => _ = ViewModel.LoadFromCacheAsync(),
-			onUnloaded: Cleanup );
+			this.ViewModel,
+			onLoaded: () => _ = this.ViewModel.LoadFromCacheAsync(),
+			onUnloaded: this.Cleanup,
+			disposeOnUnload: true );
 	}
 
 	public void StoreWindowInstance( Window? window )
 	{
-		DetachWindowClosed();
-		_windowRef = window is null ? null : new WeakReference<Window>( window );
-		if( window is not null )
-			window.Closed += OnHostWindowClosed;
+		this.DetachWindowClosed();
+		this._windowRef = window is null ? null : new WeakReference<Window>( window );
+		if( window is not null ) {
+			window.Closed += this.OnHostWindowClosed;
+		}
 	}
 
 	private void OnHostWindowClosed( object sender, WindowEventArgs args )
 	{
-		ViewModel.Detach();
-		Cleanup();
+		this.ViewModel.Detach();
+		this.Cleanup();
 	}
 
 	private void Cleanup()
 	{
-		DetachWindowClosed();
-		ViewModel.UnknownExtensionsScanCompleted -= OnUnknownExtensionsScanCompleted;
-		ViewModel.CancelPendingOperations();
+		this.DetachWindowClosed();
+		this.KeyDown -= this.OnPageKeyDown;
+		this.ViewModel.UnknownExtensionsScanCompleted -= this.OnUnknownExtensionsScanCompleted;
+		this.ViewModel.CancelPendingOperations();
 	}
 
 	private void OnUnknownExtensionsScanCompleted()
 	{
-		if( RulesTabView is not null )
-			RulesTabView.SelectedIndex = 2;
+		if( this.RulesTabView is not null ) {
+			this.RulesTabView.SelectedIndex = 2;
+		}
 	}
 
 	private void DetachWindowClosed()
 	{
-		if( _windowRef is not null && _windowRef.TryGetTarget( out Window? existing ) )
-			existing.Closed -= OnHostWindowClosed;
-		_windowRef = null;
+		if( this._windowRef is not null && this._windowRef.TryGetTarget( out Window? existing ) ) {
+			existing.Closed -= this.OnHostWindowClosed;
+		}
+		this._windowRef = null;
 	}
 
-	private void CloseButton_Click( object sender, RoutedEventArgs e ) => CloseHostWindow();
+	private void CloseButton_Click( object sender, RoutedEventArgs e )
+	{
+		this.CloseHostWindow();
+	}
 
 	private void OnPageKeyDown( object sender, KeyRoutedEventArgs e )
 	{
-		if( e.Key != VirtualKey.Escape || ViewModel.IsOperationLocked )
+		if( e.Key != VirtualKey.Escape || this.ViewModel.IsOperationLocked ) {
 			return;
+		}
 		e.Handled = true;
-		CloseHostWindow();
+		this.CloseHostWindow();
 	}
 
 	private void CloseHostWindow()
 	{
 		Window? target = null;
-		if( _windowRef is not null )
-			_windowRef.TryGetTarget( out target );
+		if( this._windowRef is not null ) {
+			_ = this._windowRef.TryGetTarget( out target );
+		}
 		target?.Close();
 	}
 }

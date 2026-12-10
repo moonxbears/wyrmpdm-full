@@ -232,15 +232,34 @@ public class AutomationAwareDialogServiceTests
 	private sealed class RecordingInnerDialog : IDialogService
 	{
 		public int Calls { get; private set; }
+		public int ConfirmWithOptionCalls { get; private set; }
+		public Func<string, string, string, bool, Task<ConfirmWithOptionResult>>? OnConfirmWithOption { get; set; }
+
 		public Task<DialogResult> ShowMessageAsync(
 			string message, string? caption = null,
 			MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.Information )
 		{
-			Calls++;
+			this.Calls++;
 			return Task.FromResult( DialogResult.Cancel );
 		}
+
 		public Task<bool> ConfirmAsync( string message, string caption, MessageBoxIcon icon = MessageBoxIcon.Question )
-			=> Task.FromResult( false );
+		{
+			return Task.FromResult( false );
+		}
+
+		public Task<ConfirmWithOptionResult> ConfirmWithOptionAsync(
+			string message,
+			string caption,
+			string optionLabel,
+			bool defaultOptionChecked = false,
+			MessageBoxIcon icon = MessageBoxIcon.Question )
+		{
+			this.ConfirmWithOptionCalls++;
+			return this.OnConfirmWithOption is not null
+				? this.OnConfirmWithOption( message, caption, optionLabel, defaultOptionChecked )
+				: Task.FromResult( new ConfirmWithOptionResult( true, !defaultOptionChecked ) );
+		}
 	}
 
 	[Fact]
@@ -291,6 +310,78 @@ public class AutomationAwareDialogServiceTests
 	{
 		AutomationArgs args = AutomationArgs.Parse( $$"""{"dialogs":"{{text}}"}""" );
 		Assert.Equal( expected, AutomationAwareDialogService.ParseModeOrDefault( args ) );
+	}
+
+	[Fact]
+	public async Task ConfirmWithOptionAsync_NoScope_PreservesUserCheckboxStateFromInnerDialog()
+	{
+		RecordingInnerDialog inner = new()
+		{
+			OnConfirmWithOption = static ( _, _, _, _ ) => Task.FromResult( new ConfirmWithOptionResult( Confirmed: true, OptionChecked: true ) ),
+		};
+		AutomationAwareDialogService svc = new( inner, new AutomationEventHub() );
+
+		ConfirmWithOptionResult checkedResult = await svc.ConfirmWithOptionAsync(
+			"Delete entries?", "Delete", "Also delete local files", defaultOptionChecked: false );
+		Assert.True( checkedResult.Confirmed );
+		Assert.True( checkedResult.OptionChecked );
+		Assert.Equal( 1, inner.ConfirmWithOptionCalls );
+
+		inner.OnConfirmWithOption = static ( _, _, _, _ ) => Task.FromResult( new ConfirmWithOptionResult( Confirmed: true, OptionChecked: false ) );
+		ConfirmWithOptionResult uncheckedResult = await svc.ConfirmWithOptionAsync(
+			"Delete entries?", "Delete", "Also delete local files", defaultOptionChecked: true );
+		Assert.True( uncheckedResult.Confirmed );
+		Assert.False( uncheckedResult.OptionChecked );
+		Assert.Equal( 2, inner.ConfirmWithOptionCalls );
+	}
+
+	[Theory]
+	[InlineData( AutomationDialogMode.AutoAccept, true, true, true )]
+	[InlineData( AutomationDialogMode.AutoAccept, false, true, false )]
+	[InlineData( AutomationDialogMode.AutoDecline, true, false, false )]
+	public async Task ConfirmWithOptionAsync_AutoScope_AppliesModeAndPreservesDefaultOption(
+		AutomationDialogMode mode,
+		bool defaultChecked,
+		bool expectedConfirmed,
+		bool expectedOptionChecked )
+	{
+		RecordingInnerDialog inner = new();
+		AutomationAwareDialogService svc = new( inner, new AutomationEventHub() );
+
+		using IDisposable _ = AutomationAwareDialogService.BeginScope( mode );
+		ConfirmWithOptionResult result = await svc.ConfirmWithOptionAsync(
+			"Delete entries?", "Delete", "Also delete local files", defaultOptionChecked: defaultChecked );
+
+		Assert.Equal( expectedConfirmed, result.Confirmed );
+		Assert.Equal( expectedOptionChecked, result.OptionChecked );
+		Assert.Equal( 0, inner.ConfirmWithOptionCalls );
+	}
+
+	[Fact]
+	public async Task ConfirmWithOptionAsync_Respond_PropagatesExplicitCheckboxOverride()
+	{
+		TaskCompletionSource<ConfirmWithOptionResult> pendingInner = new( TaskCreationOptions.RunContinuationsAsynchronously );
+		RecordingInnerDialog inner = new()
+		{
+			OnConfirmWithOption = ( _, _, _, _ ) => pendingInner.Task,
+		};
+		AutomationDialogTracker tracker = new();
+		AutomationAwareDialogService svc = new( inner, new AutomationEventHub(), tracker: tracker );
+
+		Task<ConfirmWithOptionResult> dialogTask = svc.ConfirmWithOptionAsync(
+			"Delete entries?", "Delete", "Also delete local files", defaultOptionChecked: false );
+
+		OpenAutomationDialog open = Assert.Single( tracker.OpenDialogs );
+		Assert.Equal( "Also delete local files", open.OptionLabel );
+		Assert.False( open.DefaultOptionChecked );
+
+		tracker.Respond( open.Id, DialogResult.Yes, optionChecked: true );
+		ConfirmWithOptionResult result = await dialogTask.Wait5s();
+
+		Assert.True( result.Confirmed );
+		Assert.True( result.OptionChecked );
+		Assert.Empty( tracker.OpenDialogs );
+		pendingInner.TrySetResult( new ConfirmWithOptionResult( false, false ) );
 	}
 }
 

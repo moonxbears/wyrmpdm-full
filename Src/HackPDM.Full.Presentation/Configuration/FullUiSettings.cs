@@ -6,28 +6,16 @@ using HackPDM.Core.Configuration;
 using HackPDM.Core.Primitives;
 using HackPDM.Full.Theming;
 using HackPDM.Presentation.Configuration;
+using HackPDM.Presentation.Contracts;
 
 namespace HackPDM.Full.Presentation.Configuration;
 
-/// <summary>Full-edition preset keys extending <see cref="WindowPresetKeys"/>.</summary>
+/// <summary>Full-edition window preset keys registered via Phase 0 <see cref="ISchemaRegistry.WindowPresets"/>.</summary>
 public static class FullWindowPresetKeys
 {
 	public const string DependencyGraph = nameof( DependencyGraph );
 	public const string OdooFileTypeManagerView = nameof( OdooFileTypeManagerView );
 	public const string PipWindow = nameof( PipWindow );
-
-	public static void EnsureDefaults( WindowSettingsData settings )
-	{
-		ArgumentNullException.ThrowIfNull( settings );
-		EnsurePresets( settings.PresetWindowConfig );
-	}
-
-	internal static void EnsurePresets( Dictionary<string, WindowConfigData> presets )
-	{
-		presets.TryAdd( DependencyGraph, new() { Title = "Dependency Graph", PositionAndSize = (0, 0, 1480, 880), IsMaximized = true } );
-		presets.TryAdd( OdooFileTypeManagerView, new() { Title = "File Types & Filters", PositionAndSize = (0, 0, 960, 660) } );
-		presets.TryAdd( PipWindow, new() { Title = "Preview", PositionAndSize = (0, 0, 420, 320) } );
-	}
 }
 
 /// <summary>Settings → Accessibility → Text size presets spanning ExtraSmall (slider minimums) to ExtraLarge (slider maximums).</summary>
@@ -295,6 +283,42 @@ public static class FullUiConfigExtensions
 		return graph;
 	}
 
+	/// <summary>
+	/// Phase 0 schema registration helper called by <c>FullEditionModule.RegisterSchema</c> before settings preload.
+	/// Registers <see cref="FullUiConfigJsonContext"/>, Full settings section schemas, and corrupt-section recoverers.
+	/// </summary>
+	public static void RegisterSchema( ISchemaRegistry schema )
+	{
+		ArgumentNullException.ThrowIfNull( schema );
+		schema.RegisterJsonTypeInfoResolver( FullUiConfigJsonContext.Default );
+
+		if( !schema.SettingsSchemas.TryGet( ThemeSectionKey, out _ ) ) {
+			schema.SettingsSchemas.Add( new SettingsSectionDescriptor<ThemeSettings>(
+				ThemeSectionKey,
+				FullUiConfigJsonContext.Default.ThemeSettings,
+				static () => new ThemeSettings() ) );
+		}
+
+		if( !schema.SettingsSchemas.TryGet( AccessibilitySectionKey, out _ ) ) {
+			schema.SettingsSchemas.Add( new SettingsSectionDescriptor<AccessibilitySettings>(
+				AccessibilitySectionKey,
+				FullUiConfigJsonContext.Default.AccessibilitySettings,
+				static () => new AccessibilitySettings() ) );
+		}
+
+		schema.RegisterUiConfigSectionRecoverer( ThemeSectionKey, static ( cfg, el ) => {
+			if( JsonSerializer.Deserialize( el, FullUiConfigJsonContext.Default.ThemeSettings ) is { } val ) {
+				cfg.SetTheme( val );
+			}
+		} );
+
+		schema.RegisterUiConfigSectionRecoverer( AccessibilitySectionKey, static ( cfg, el ) => {
+			if( JsonSerializer.Deserialize( el, FullUiConfigJsonContext.Default.AccessibilitySettings ) is { } val ) {
+				cfg.SetAccessibility( val );
+			}
+		} );
+	}
+
 	private static bool TryReadBool( Dictionary<string, JsonElement> ext, string key, out bool value )
 	{
 		if( ext.TryGetValue( key, out JsonElement el ) && ( el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False ) ) {
@@ -307,29 +331,19 @@ public static class FullUiConfigExtensions
 
 	private static bool TryReadDouble( Dictionary<string, JsonElement> ext, string key, out double value )
 	{
-		if( ext.TryGetValue( key, out JsonElement el ) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble( out value ) )
+		if( ext.TryGetValue( key, out JsonElement el ) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble( out value ) ) {
 			return true;
+		}
 		value = default;
 		return false;
 	}
 
 	private static bool TryReadInt( Dictionary<string, JsonElement> ext, string key, out int value )
 	{
-		if( ext.TryGetValue( key, out JsonElement el ) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32( out value ) )
+		if( ext.TryGetValue( key, out JsonElement el ) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32( out value ) ) {
 			return true;
+		}
 		value = default;
 		return false;
-	}
-}
-
-internal static class FullUiModuleInitializer
-{
-#pragma warning disable CA2255
-	[ModuleInitializer]
-#pragma warning restore CA2255
-	internal static void RegisterJsonResolver()
-	{
-		JsonFileSettingsProvider.RegisterTypeInfoResolver( FullUiConfigJsonContext.Default );
-		WindowSettingsData.RegisterDefaultPresets( FullWindowPresetKeys.EnsurePresets );
 	}
 }

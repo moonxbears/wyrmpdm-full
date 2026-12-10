@@ -19,47 +19,45 @@ public static class WyrmPdmClient
 
 		if( options.AutoSignIn
 			&& string.IsNullOrWhiteSpace( options.OdooUrl )
-			&& string.IsNullOrWhiteSpace( options.ProfileId ) )
-		{
+			&& string.IsNullOrWhiteSpace( options.ProfileId ) ) {
 			return PdmResult<IWyrmPdmClient>.Failure(
 				PdmErrorCode.InvalidInput,
 				"OdooUrl or ProfileId must be specified when AutoSignIn is enabled." );
 		}
 
-		if( !string.IsNullOrWhiteSpace( options.ProfileId ) && File.Exists( options.ProfileId ) )
-		{
-			try
-			{
+		if( !string.IsNullOrWhiteSpace( options.ProfileId ) && File.Exists( options.ProfileId ) ) {
+			try {
 				SavedProfileData? profile = await ProfileStore.ReadAsync( options.ProfileId ).ConfigureAwait( false );
-				if( profile is not null )
+				if( profile is not null ) {
 					await ProfileStore.ApplyAsync( profile ).ConfigureAwait( false );
-			}
-			catch( OperationCanceledException ) when( ct.IsCancellationRequested )
-			{
+				}
+			} catch( OperationCanceledException ) when( ct.IsCancellationRequested ) {
 				return PdmResult<IWyrmPdmClient>.Failure( PdmErrorCode.Cancelled, "Profile load cancelled." );
-			}
-			catch( Exception ex )
-			{
-				return PdmResult<IWyrmPdmClient>.Failure( PdmErrorCode.IoError, $"Failed to load profile '{options.ProfileId}': {ex.Message}" );
+			} catch( Exception ex ) {
+				return PdmResult<IWyrmPdmClient>.Failure(
+					PdmErrorCode.IoError,
+					$"Failed to load profile '{options.ProfileId}': {ex.Message}" );
 			}
 		}
 
 		PdmAdapterHostBuilder builder = new PdmAdapterHostBuilder()
 			.WithPolicy( options.Policy );
 
-		if( options.SettingsProvider is not null )
+		if( options.SettingsProvider is not null ) {
 			builder.WithSettingsProvider( options.SettingsProvider );
-		else if( !string.IsNullOrWhiteSpace( options.SettingsFilePath ) )
+		} else if( !string.IsNullOrWhiteSpace( options.SettingsFilePath ) ) {
 			builder.WithSettingsFile( options.SettingsFilePath );
+		}
 
-		if( !string.IsNullOrWhiteSpace( options.VaultRootPath ) )
+		if( !string.IsNullOrWhiteSpace( options.VaultRootPath ) ) {
 			builder.WithVaultRoot( options.VaultRootPath );
+		}
 
-		if( !string.IsNullOrWhiteSpace( options.TempRootPath ) )
+		if( !string.IsNullOrWhiteSpace( options.TempRootPath ) ) {
 			builder.WithTempRoot( options.TempRootPath );
+		}
 
-		if( !string.IsNullOrWhiteSpace( options.OdooUrl ) )
-		{
+		if( !string.IsNullOrWhiteSpace( options.OdooUrl ) ) {
 			builder.WithEndpoint(
 				options.OdooUrl,
 				options.Database,
@@ -69,18 +67,9 @@ public static class WyrmPdmClient
 		}
 
 		PdmAdapterHost host = builder.Build();
-		try
-		{
-			if( options.AutoSignIn )
-			{
-				if( options.Policy.DeniedOperations?.Contains( "pdm.sign_in" ) ?? false )
-				{
-					await host.DisposeAsync().ConfigureAwait( false );
-					return PdmResult<IWyrmPdmClient>.Failure(
-						PdmErrorCode.PolicyDenied,
-						"Operation 'pdm.sign_in' is denied by execution policy." );
-				}
-
+		try {
+			IWyrmPdmClient client = FromHost( host, options.CallerPrincipal, options.TransportName );
+			if( options.AutoSignIn ) {
 				SignInCommand cmd = new(
 					ProfileId: options.ProfileId,
 					OdooUrl: options.OdooUrl,
@@ -90,18 +79,15 @@ public static class WyrmPdmClient
 					UseHttps: options.UseHttps,
 					VerifyClientVersion: options.VerifyClientVersion );
 
-				PdmResult<SessionStatusDto> signIn = await host.Workflow.SignInAsync( cmd, progress, ct ).ConfigureAwait( false );
-				if( !signIn.IsSuccess )
-				{
+				PdmResult<SessionStatusDto> signIn = await client.Workflows.SignInAsync( cmd, progress, ct ).ConfigureAwait( false );
+				if( !signIn.IsSuccess ) {
 					await host.DisposeAsync().ConfigureAwait( false );
 					return PdmResult<IWyrmPdmClient>.Failure( signIn.Error! );
 				}
 			}
 
-			return PdmResult<IWyrmPdmClient>.Success( FromHost( host, options.CallerPrincipal, options.TransportName ) );
-		}
-		catch
-		{
+			return PdmResult<IWyrmPdmClient>.Success( client );
+		} catch {
 			await host.DisposeAsync().ConfigureAwait( false );
 			throw;
 		}
@@ -123,7 +109,8 @@ public static class WyrmPdmClient
 			host.Session,
 			host.PolicyGate,
 			host.Catalog,
-			callContext );
+			callContext,
+			host.CallContext );
 		return new WyrmPdmClientInstance( host, workflows );
 	}
 
@@ -138,6 +125,9 @@ public static class WyrmPdmClient
 		public IPdmEventStream Events => host.Events;
 		public IOperationCatalog Catalog => host.Catalog;
 
-		public ValueTask DisposeAsync() => host.DisposeAsync();
+		public ValueTask DisposeAsync()
+		{
+			return host.DisposeAsync();
+		}
 	}
 }

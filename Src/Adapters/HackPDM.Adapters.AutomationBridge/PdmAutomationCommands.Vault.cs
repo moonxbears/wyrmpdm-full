@@ -427,7 +427,10 @@ public static partial class PdmAutomationCommands
 				return new {
 					vault = snap.VaultRootPath,
 					temporaryPath = snap.TempRootPath,
-					hack = HackDefaults.Instance,
+					hack = new {
+						PwaPathAbsolute = snap.VaultRootPath,
+						PersistDownloadResume = snap.PersistDownloadResume,
+					},
 					odoo = new {
 						OdooAddress = settings?.Get<string>( nameof( OdooConnectionSettings.OdooAddress ) ),
 						OdooPort = settings?.Get<string>( nameof( OdooConnectionSettings.OdooPort ) ),

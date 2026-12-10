@@ -7,6 +7,7 @@ using System.Threading;
 
 using HackPDM.Full.Presentation.Controls;
 using HackPDM.Infrastructure;
+using HackPDM.UI.Contracts;
 
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -124,7 +125,7 @@ public sealed partial class TreeBranchGuides : Canvas
 	private static int s_loggedTransformFailure;
 
 	public static readonly DependencyProperty NodeDataProperty = DependencyProperty.Register(
-		nameof( NodeData ), typeof( TreeData ), typeof( TreeBranchGuides ),
+		nameof( NodeData ), typeof( IFolderTreeNodeInfo ), typeof( TreeBranchGuides ),
 		new PropertyMetadata( null, OnNodeDataChanged ) );
 
 	public static readonly DependencyProperty BranchRevisionProperty = DependencyProperty.Register(
@@ -135,7 +136,7 @@ public sealed partial class TreeBranchGuides : Canvas
 		nameof( IndentWidth ), typeof( double ), typeof( TreeBranchGuides ),
 		new PropertyMetadata( 18.0, static ( d, _ ) => ( (TreeBranchGuides)d ).QueueRedraw() ) );
 
-	private TreeData? _subscribed;
+	private IFolderTreeNodeInfo? _subscribed;
 	private bool _isSubscribed;
 	private TreeView? _registeredTree;
 	private TreeViewItem? _cachedItem;
@@ -145,9 +146,9 @@ public sealed partial class TreeBranchGuides : Canvas
 	private CachedDrawKey? _lastDrawKey;
 	private bool _redrawQueued;
 
-	public TreeData? NodeData {
-		get => ( TreeData? )GetValue( NodeDataProperty );
-		set => SetValue( NodeDataProperty, value );
+	public IFolderTreeNodeInfo? NodeData {
+		get => ( IFolderTreeNodeInfo? )this.GetValue( NodeDataProperty );
+		set => this.SetValue( NodeDataProperty, value );
 	}
 
 	public int BranchRevision {
@@ -204,6 +205,15 @@ public sealed partial class TreeBranchGuides : Canvas
 			state.QueueTreeRedraw( tree.DispatcherQueue );
 	}
 
+	/// <summary>Updates branch-line visibility across all tracked <see cref="TreeView"/> instances.</summary>
+	public static void RefreshAllTrees( bool showLines, bool refreshBrushes = false )
+	{
+		foreach( KeyValuePair<TreeView, TreeRenderState> pair in TreeStates ) {
+			TreeView tree = pair.Key;
+			RefreshTree( tree, showLines: showLines, selectedNode: tree.SelectedNode, updateSelection: true, refreshBrushes: refreshBrushes );
+		}
+	}
+
 	private static (Brush Passive, Brush Active) RefreshThemeBrushes( TreeRenderState state, bool force )
 	{
 		if( force || state.PassiveBrush is null ) {
@@ -222,9 +232,10 @@ public sealed partial class TreeBranchGuides : Canvas
 		TreeBranchGuides guide = (TreeBranchGuides)d;
 		guide._lastDrawKey = null;
 		guide.SetSubscribed( false );
-		guide._subscribed = e.NewValue as TreeData;
-		if( guide.IsLoaded )
+		guide._subscribed = e.NewValue as IFolderTreeNodeInfo;
+		if( guide.IsLoaded ) {
 			guide.SetSubscribed( true );
+		}
 		guide.RegisterInTreeState();
 		guide.QueueRedraw();
 	}
@@ -376,7 +387,7 @@ public sealed partial class TreeBranchGuides : Canvas
 		}
 	}
 
-	private static bool UpdateMeasuredGeometry( TreeRenderState state, TreeViewItem item, TreeData data, int depth, double contentStartX )
+	private static bool UpdateMeasuredGeometry( TreeRenderState state, TreeViewItem item, IFolderTreeNodeInfo data, int depth, double contentStartX )
 	{
 		bool changed = false;
 		if( depth == 0 ) {

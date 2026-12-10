@@ -5,12 +5,19 @@ namespace HackPDM.Adapters.AutomationBridge.Tests;
 public class AutomationRegistryHardeningTests
 {
 	[Fact]
-	public async Task Shared_ConcurrentAccess_ReturnsSingleInstance()
+	public async Task Registry_ConcurrentRegisterListAndInvoke_IsThreadSafe()
 	{
-		AutomationRegistry?[] instances = await Task.WhenAll(
-			Enumerable.Range( 0, 32 ).Select( _ => Task.Run( static () => AutomationRegistry.Shared ) ) );
-		AutomationRegistry first = Assert.IsType<AutomationRegistry>( instances[ 0 ] );
-		Assert.All( instances, i => Assert.Same( first, i ) );
+		AutomationRegistry registry = new();
+		await Task.WhenAll( Enumerable.Range( 0, 32 ).Select( i => Task.Run( async () => {
+			string name = $"concurrent.cmd_{i}";
+			registry.Register( name, name, "Concurrent test", null, AutomationHints.ReadOnly, ( _, _ ) => i );
+			IReadOnlyList<AutomationCommandInfo> listed = registry.List( category: "concurrent" );
+			Assert.NotEmpty( listed );
+			JsonNode value = await registry.InvokeOkAsync( name );
+			Assert.Equal( ( long )i, value.GetValue<long>() );
+		} ) ) );
+
+		Assert.Equal( 32, registry.List( category: "concurrent" ).Count );
 	}
 
 	[Theory]
@@ -31,7 +38,7 @@ public class AutomationRegistryHardeningTests
 	public void PdmRegistry_DoesNotRegisterRetiredRawOdooCommands()
 	{
 		AutomationRegistry registry = AutomationTestKit.CreatePdmRegistry();
-		foreach( string retired in (string[])[ "odoo.models", "odoo.create", "odoo.write", "odoo.unlink", "odoo.execute", "odoo.call" ] )
+		foreach( string retired in ( string[] )[ "odoo.models", "odoo.create", "odoo.write", "odoo.unlink", "odoo.execute", "odoo.call" ] )
 			Assert.False( registry.TryGet( retired, out _ ), $"Retired raw Odoo command '{retired}' must not be registered." );
 	}
 

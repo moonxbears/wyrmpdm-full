@@ -92,6 +92,7 @@
   <ItemGroup>
     <ProjectReference Include="$(LiteRepoRoot)\Src\HackPDM.Core\HackPDM.Core.csproj" />
     <ProjectReference Include="$(LiteRepoRoot)\Src\HackPDM.Presentation\HackPDM.Presentation.csproj" />
+    <ProjectReference Include="$(LiteRepoRoot)\Src\HackPDM.UI.Contracts\HackPDM.UI.Contracts.csproj" />
     <ProjectReference Include="..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
     <ProjectReference Include="..\HackPDM.Full.Theming\HackPDM.Full.Theming.csproj" />
     <ProjectReference Include="..\HackPDM.Full.Presentation\HackPDM.Full.Presentation.csproj" />

@@ -7,9 +7,7 @@ using System.Threading;
 
 using HackPDM.Full.Presentation.Controls;
 using HackPDM.Infrastructure;
-using HackPDM.Presentation.Contracts;
-using HackPDM.UI.Kernel.Contracts;
-using HackPDM.UI.Kernel.Hosting;
+using HackPDM.UI.Contracts;
 
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -39,10 +37,17 @@ public static class SmoothScroll
 	private const double FirstImpulseKickMs = 6.0;
 	private const long OsSettingsRefreshMs = 3000;
 
-	private static readonly ConditionalWeakTable<FrameworkElement, Controller> Controllers = new();
-	private static readonly List<Controller> ActiveControllers = [];
-	private static readonly double TimestampToMs = 1000.0 / Stopwatch.Frequency;
-	private static bool _renderingHooked;
+	private static readonly ConditionalWeakTable<FrameworkElement, Controller> s_controllers = new();
+	private static readonly List<Controller> s_activeControllers = [];
+	private static readonly double s_timestampToMs = 1000.0 / Stopwatch.Frequency;
+	private static Func<ITypographyController?>? s_typographyResolver;
+	private static bool s_renderingHooked;
+
+	/// <summary>Configures the optional typography resolver used for tree wheel step sizing without ambient host lookups.</summary>
+	public static void ConfigureTypography( Func<ITypographyController?>? typographyResolver )
+	{
+		s_typographyResolver = typographyResolver;
+	}
 
 #if WINDOWS
 	private const uint SpiGetWheelScrollLines = 0x0068;
@@ -90,14 +95,14 @@ public static class SmoothScroll
 		bool needsController = enabled || !double.IsNaN( cacheLength ) || disableTransitions;
 
 		if( !needsController ) {
-			if( Controllers.TryGetValue( host, out Controller? existing ) ) {
+			if( s_controllers.TryGetValue( host, out Controller? existing ) ) {
 				existing.Dispose();
-				Controllers.Remove( host );
+				s_controllers.Remove( host );
 			}
 			return;
 		}
 
-		Controller controller = Controllers.GetValue( host, static h => new Controller( h ) );
+		Controller controller = s_controllers.GetValue( host, static h => new Controller( h ) );
 		controller.Configure( enabled, cacheLength, disableTransitions );
 	}
 
@@ -105,22 +110,23 @@ public static class SmoothScroll
 	{
 		if( !controller.IsInActiveList ) {
 			controller.IsInActiveList = true;
-			ActiveControllers.Add( controller );
+			s_activeControllers.Add( controller );
 		}
-		if( !_renderingHooked && ActiveControllers.Count > 0 ) {
-			_renderingHooked = true;
+		if( !s_renderingHooked && s_activeControllers.Count > 0 ) {
+			s_renderingHooked = true;
 			CompositionTarget.Rendering += OnCompositionRendering;
 		}
 	}
 
 	private static void Deactivate( Controller controller )
 	{
-		if( !controller.IsInActiveList )
+		if( !controller.IsInActiveList ) {
 			return;
+		}
 		controller.IsInActiveList = false;
-		ActiveControllers.Remove( controller );
-		if( _renderingHooked && ActiveControllers.Count == 0 ) {
-			_renderingHooked = false;
+		s_activeControllers.Remove( controller );
+		if( s_renderingHooked && s_activeControllers.Count == 0 ) {
+			s_renderingHooked = false;
 			CompositionTarget.Rendering -= OnCompositionRendering;
 		}
 	}
@@ -128,10 +134,11 @@ public static class SmoothScroll
 	private static void OnCompositionRendering( object? sender, object e )
 	{
 		long now = Stopwatch.GetTimestamp();
-		for( int i = ActiveControllers.Count - 1; i >= 0; i-- ) {
-			Controller controller = ActiveControllers[ i ];
-			if( !controller.StepFrame( now ) )
+		for( int i = s_activeControllers.Count - 1; i >= 0; i-- ) {
+			Controller controller = s_activeControllers[ i ];
+			if( !controller.StepFrame( now ) ) {
 				Deactivate( controller );
+			}
 		}
 	}
 
@@ -487,7 +494,7 @@ public static class SmoothScroll
 				return false;
 			}
 
-			double dtMs = ( nowTimestamp - _lastTimestamp ) * TimestampToMs;
+			double dtMs = ( nowTimestamp - this._lastTimestamp ) * s_timestampToMs;
 			_lastTimestamp = nowTimestamp;
 			if( dtMs <= 0.0 )
 				return true;
@@ -567,10 +574,12 @@ public static class SmoothScroll
 
 		private double ResolveLineHeight()
 		{
-			if( _host is TableView { RowHeight: > 0 } tv )
+			if( this._host is TableView { RowHeight: > 0 } tv ) {
 				return tv.RowHeight;
-			if( _host is TreeView && HackAppHost.TryGetServices( out IEditionServiceProvider? sp ) && sp?.GetOptional<ITypographyController>() is { } typography )
+			}
+			if( this._host is TreeView && s_typographyResolver?.Invoke() is { } typography ) {
 				return typography.ComputeTreeRowHeight();
+			}
 			return SmoothScrollRules.DefaultLineHeight;
 		}
 	}

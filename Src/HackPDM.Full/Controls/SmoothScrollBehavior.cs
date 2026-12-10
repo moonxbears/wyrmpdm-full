@@ -1,25 +1,32 @@
 using System;
 
 using HackPDM.Presentation.Contracts;
-using HackPDM.UI.Kernel.Contracts;
+using HackPDM.UI.Contracts;
 
 using Microsoft.UI.Xaml;
 
 namespace HackPDM.Controls;
 
-/// <summary>Full edition scroll behavior delegating to <see cref="SmoothScroll"/>.</summary>
-public sealed class SmoothScrollBehavior : IScrollBehavior
+/// <summary>Full edition scroll behavior delegating to <see cref="SmoothScroll"/> with injected typography sizing.</summary>
+public sealed class SmoothScrollBehavior : IScrollBehavior, IDisposable
 {
-	public IDisposable Attach( FrameworkElement host, ScrollProfile profile )
+	public SmoothScrollBehavior( Func<ITypographyController?>? typographyResolver = null )
 	{
-		SmoothScroll.SetIsEnabled( host, true );
-		if( profile is ScrollProfile.EntryList or ScrollProfile.FolderTree )
-			SmoothScroll.SetDisableContainerTransitions( host, true );
-		return new DetachHandle( host );
+		SmoothScroll.ConfigureTypography( typographyResolver );
 	}
 
-	private sealed class DetachHandle( FrameworkElement host ) : IDisposable
+	public IDisposable Attach( FrameworkElement host, ScrollProfile profile )
 	{
-		public void Dispose() => SmoothScroll.SetIsEnabled( host, false );
+		ArgumentNullException.ThrowIfNull( host );
+		SmoothScroll.SetIsEnabled( host, true );
+		if( profile is ScrollProfile.EntryList or ScrollProfile.FolderTree ) {
+			SmoothScroll.SetDisableContainerTransitions( host, true );
+		}
+		return DisposeAction.Create( () => SmoothScroll.SetIsEnabled( host, false ) );
+	}
+
+	public void Dispose()
+	{
+		SmoothScroll.ConfigureTypography( null );
 	}
 }

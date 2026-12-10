@@ -95,7 +95,7 @@ Mandatory operating rules for AI coding agents working in `wyrmpdm-full`. Follow
 
 ---
 
-## 3. Code Structure, Naming, SLAP & Style
+## 3. Code Structure, Typing, Naming, SLAP & Style
 
 ### Structural Discipline, Readability & Fail-Fast Boundaries
 
@@ -105,6 +105,13 @@ Mandatory operating rules for AI coding agents working in `wyrmpdm-full`. Follow
 - **Avoid long functions and classes:** Constrain method and class length strictly. Split oversized methods, ViewModels, Views, and orchestrators whenever a unit grows beyond one focused responsibility or mixes lifecycle phases.
 - **SLOC discipline & Lite codebase budget:** Do not drown the project in boilerplate, ceremony, or redundant wrappers; keep `deps/lite` code file lines (`*.cs`, `*.xaml`) under ~70k total where possible by favoring concise, deduplicated abstractions and deleting superseded code. Strictly forbid SLOC line-cramming (never pack multi-statement blocks/catches onto single lines or strip XML docs to game line counts).
 - **Fail-fast boundary validation:** Validate inputs at every public API, command handler, and rule entry point; throw immediately (`ArgumentNullException`, `ArgumentException`, `ArgumentOutOfRangeException` for null, empty, out-of-range, or non-finite `double`/`float` values). Never silently clamp, swallow, or coerce invalid inputs.
+
+### Strong Typing, Generics & Performant Types
+
+- **Avoid `object` wrappers and untyped bags:** Do not use `object`, `dynamic`, `Dictionary<string, object>`, or generic `object`-backed wrapper types as shortcuts for polymorphism, registries, event payloads, or state containers.
+- **Default to generics and low-allocation types:** Use strongly typed generic APIs (`<T>` with explicit constraints) and performant, allocation-conscious types (e.g., `readonly struct`, `record struct`, `Span<T>` / `ReadOnlySpan<T>`, `ValueTask<T>`, or specialized collections) to maintain compile-time safety and prevent boxing, unboxing, and avoidable heap allocations.
+- **Contain unavoidable type erasure:** When heterogeneous storage, plugin/extension registries, serialization, or external interop genuinely requires internal type erasure, isolate it behind a strongly typed generic facade (e.g., typed keys/tokens and generic `Register<T>` / `Resolve<T>` methods) so runtime casting (`as`, `(T)`) never leaks into consumer code.
+- **Eliminate wrappers during refactors:** When modifying legacy code that relies on `object` boxing or runtime downcasting, replace it with strongly typed generic equivalents unless blocked by an external API contract (which must be noted briefly in place).
 
 ### Canonical Vocabulary & Predictable Naming
 
@@ -195,7 +202,7 @@ public int ResolveIndex( string[] items, int target )
 
 1. **Inspect:** Read target files, `.csproj` references, architecture/parity tests, and `.editorconfig` conventions before editing.
 2. **Plan:** Outline the exact change, affected layer boundaries, decoupled extension points/phase interfaces, and an explicit removal/migration list for all superseded code, packages, and docs.
-3. **Implement:** Write decoupled, flat, compact, boilerplate-free code with top-down visual tracks, canonical naming, Core port interfaces, SLAP, fail-fast validation, and `.editorconfig` formatting.
+3. **Implement:** Write decoupled, flat, compact, boilerplate-free, strongly typed code with top-down visual tracks, canonical naming, Core port interfaces, SLAP, fail-fast validation, and `.editorconfig` formatting.
 4. **Delete & Reconcile:** Atomically remove all superseded files, dead helpers, duplicate utilities, unused packages/refs, and stale docs.
 5. **Verify:** Run real build, format, test, and (when applicable) publish/E2E verification commands and confirm end-to-end behavior from actual output.
 
@@ -248,7 +255,7 @@ python3 tests/e2e/run_e2e.py --suite client --tier all
 ### Definition of Done
 
 - [ ] All edits obey layer/port boundaries (`RS0030` clean, zero `HackPDM.Full*` in `deps/lite`, zero concrete/static/disk/WinUI leakage) and extend via decoupled interfaces, pluggable registration, and uniform phase-execution contracts for peer processes.
-- [ ] Every modified unit upholds SLAP, top-down visual tracks, flat control flow (no deep nesting), compact functions/classes, SLOC discipline (no boilerplate bloat; keep `deps/lite` under ~70k code lines where possible without line-cramming), canonical naming (no synonym drift), fail-fast boundary validation, and `.editorconfig` rules (scoped `dotnet format --verify-no-changes` passes; `*.sh`/`*.desktop`/`.githooks/*` remain LF).
+- [ ] Every modified unit upholds SLAP, top-down visual tracks, flat control flow (no deep nesting), compact functions/classes, SLOC discipline (no boilerplate bloat; keep `deps/lite` under ~70k code lines where possible without line-cramming), strong typing and low-allocation generics (no untyped `object`/`dynamic` bags or leaked consumer casts), canonical naming (no synonym drift), fail-fast boundary validation, and `.editorconfig` rules (scoped `dotnet format --verify-no-changes` passes; `*.sh`/`*.desktop`/`.githooks/*` remain LF).
 - [ ] All superseded code, dead helpers, duplicate utilities, unused packages/refs, and stale docs are deleted atomically; zero `TODO` stubs or commented-out code remain.
 - [ ] All affected builds and test suites pass (`HackPDM.Full.sln`, `HackPDM.Full.Tests`, `HackPDM.Adapters.sln` -> `HackPDM.Adapters.Tests` + `AutomationBridge.Tests`, `HackPDM.Tests`), with exact pass/fail/skip counts reported.
 - [ ] Zero-adapter publish & lockstep asset counts (`16` TTFs, `224` Icons, `9` StatusIcons) hold; `deps/lite` is clean with no dangling/unpushed submodule pointer (and local `deps/odoo` is committed/pushed separately when modified).

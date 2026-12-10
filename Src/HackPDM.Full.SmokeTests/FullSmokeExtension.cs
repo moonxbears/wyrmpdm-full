@@ -19,7 +19,7 @@ using HackPDM.Presentation.Navigation;
 using HackPDM.Settings;
 using HackPDM.SmokeTests.Core;
 using HackPDM.Themes;
-using HackPDM.UI.Kernel.Contracts;
+using HackPDM.UI.Contracts;
 using HackPDM.Windowing;
 
 using Microsoft.UI.Xaml;
@@ -54,7 +54,7 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 
 	public async Task<string> CaptureAccessibilityShotsAsync( CoreSmokeContext ctx, HackFileManagerView page )
 	{
-		FullTypographyService typography = ctx.Services.GetRequired<FullTypographyService>();
+		FullTypographyService typography = FullEditionModule.RequireFullTypography( ctx.Services );
 		TextSize size = Enum.TryParse( CoreSmokeContext.Env( "HACKPDM_SMOKE_TEXT_SIZE" ), out TextSize parsed )
 			? parsed
 			: TextSize.ExtraLarge;
@@ -202,7 +202,7 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 
 	private static async Task<string> ThemeChecksAsync( CoreSmokeContext ctx, DependencyGraphView page, int fileId )
 	{
-		FullThemeService theme = ctx.Services.GetRequired<FullThemeService>();
+		FullThemeService theme = FullEditionModule.RequireFullTheme( ctx.Services );
 		NodeGraphView graph = page.GraphView;
 		ResourceDictionary resources = Application.Current.Resources;
 		FrameworkElement root = ctx.WindowRoot;
@@ -290,22 +290,23 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 	private static async Task<string> FullBehaviorsAndFileTypesStepAsync( CoreSmokeContext ctx )
 	{
 		IScrollBehavior scroll = ctx.Services.GetRequired<IScrollBehavior>();
-		IFolderTreeDecorator treeDecorator = ctx.Services.GetRequired<IFolderTreeDecorator>();
+		IReadOnlyList<IFolderTreeNodeAdorner> adorners = ctx.Services.GetAll<IFolderTreeNodeAdorner>();
 		IPreviewHost previewHost = ctx.Services.GetRequired<IPreviewHost>();
 		CoreSmokeContext.Require( scroll is SmoothScrollBehavior, $"expected SmoothScrollBehavior, got {scroll.GetType().Name}" );
-		CoreSmokeContext.Require( treeDecorator is BranchGuidesFolderTreeDecorator, $"expected BranchGuidesFolderTreeDecorator, got {treeDecorator.GetType().Name}" );
+		CoreSmokeContext.Require( adorners.Any( static a => a is BranchGuidesFolderTreeDecorator ), "expected BranchGuidesFolderTreeDecorator in IFolderTreeNodeAdorner collection" );
 		CoreSmokeContext.Require( previewHost is PipPreviewHost && previewHost.SupportsPopOut, "expected PipPreviewHost with SupportsPopOut" );
 
-		FullThemeService theme = ctx.Services.GetRequired<FullThemeService>();
+		FullThemeService theme = FullEditionModule.RequireFullTheme( ctx.Services );
 		bool initialLines = theme.ShowTreeBranchLines;
 		theme.SetShowTreeBranchLines( !initialLines, persistImmediately: false );
 		CoreSmokeContext.Require( theme.ShowTreeBranchLines == !initialLines, "branch lines did not toggle" );
 		theme.SetShowTreeBranchLines( initialLines, persistImmediately: false );
 
 		using CancellationTokenSource windowCts = new( TimeSpan.FromSeconds( 15 ) );
-		(OdooFileTypeManagerView Page, Window Window)? created = await WindowHelper.TryCreateWindowAndPageAsync<OdooFileTypeManagerView>(
-			presetName: FullWindowPresetKeys.OdooFileTypeManagerView,
-			ct: windowCts.Token );
+		IWindowFactory windowFactory = ctx.Services.GetRequired<IWindowFactory>();
+		(OdooFileTypeManagerView Page, Window Window)? created = await windowFactory.TryCreateWindowAndPageAsync<OdooFileTypeManagerView>(
+			new WindowCreationOptions( PresetKey: FullWindowPresetKeys.OdooFileTypeManagerView ),
+			windowCts.Token );
 		CoreSmokeContext.Require( created is not null, "OdooFileTypeManagerView window failed to open" );
 		(OdooFileTypeManagerView fileTypesPage, Window fileTypesWindow) = created!.Value;
 		fileTypesPage.StoreWindowInstance( fileTypesWindow );

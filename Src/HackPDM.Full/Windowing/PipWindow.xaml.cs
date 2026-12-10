@@ -3,8 +3,8 @@ using System;
 using HackPDM.Core.Configuration;
 using HackPDM.Full.Presentation.Configuration;
 using HackPDM.Infrastructure;
-using HackPDM.UI.Kernel.Contracts;
-using HackPDM.UI.Kernel.Hosting;
+using HackPDM.Presentation.Contracts;
+using HackPDM.UI.Contracts;
 
 #if WINDOWS
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -20,105 +20,119 @@ namespace HackPDM.Windowing;
 /// <summary>Compact always-on-top Picture-in-Picture window for the file manager's image preview.</summary>
 public sealed partial class PipWindow : Window, IUiLockableWindow
 {
+	private readonly IThemeController? _theme;
+	private readonly ITypographyController? _typography;
 	private bool _isUiLocked;
 
 	public event EventHandler? ReturnRequested;
 
-	public PipWindow()
+	public PipWindow( IThemeController? theme = null, ITypographyController? typography = null )
 	{
-		InitializeComponent();
-		ConfigureWindow();
+		this._theme = theme;
+		this._typography = typography;
+		this.InitializeComponent();
+		this.ConfigureWindow();
 	}
 
 	private void ConfigureWindow()
 	{
 #if WINDOWS
-		try
-		{
-			if( MicaController.IsSupported() )
-				SystemBackdrop = new MicaBackdrop();
-		}
-		catch( Exception ex )
-		{
+		try {
+			if( MicaController.IsSupported() ) {
+				this.SystemBackdrop = new MicaBackdrop();
+			}
+		} catch( Exception ex ) {
 			HackLogger.Warn( nameof( PipWindow ), $"MicaBackdrop unavailable: {ex.Message}", ex );
 		}
 #endif
 		X11WindowInterop.KeepRenderChildInSync( this );
 		bool compactOverlay = false;
 #if WINDOWS
-		if( this.SetWindowType( AppWindowPresenterKind.CompactOverlay ) )
-		{
+		if( this.SetWindowType( AppWindowPresenterKind.CompactOverlay ) ) {
 			compactOverlay = true;
-			ExtendsContentIntoTitleBar = true;
-			PipTitleBar.Visibility = Visibility.Visible;
-			SetTitleBar( PipTitleBar );
+			this.ExtendsContentIntoTitleBar = true;
+			this.PipTitleBar.Visibility = Visibility.Visible;
+			this.SetTitleBar( this.PipTitleBar );
 		}
 #endif
-		try
-		{
+		try {
 			WindowStateTracker.TrackWindow( this, FullWindowPresetKeys.PipWindow );
 			WindowPreset preset = WindowHelper.Preset( FullWindowPresetKeys.PipWindow );
-			WindowHelper.ApplyPreset( this, preset with
-			{
-				Title = string.IsNullOrWhiteSpace( Title ) ? preset.Title : Title,
+			WindowHelper.ApplyPreset( this, preset with {
+				Title = string.IsNullOrWhiteSpace( this.Title ) ? preset.Title : this.Title,
 				Kind = compactOverlay ? AppWindowPresenterKind.CompactOverlay : AppWindowPresenterKind.Overlapped,
 				IsMaximized = false,
 			} );
+		} catch( Exception ex ) {
+			HackLogger.Warn( nameof( PipWindow ), $"Applying PiP window preset failed: {ex.Message}", ex );
 		}
-		catch { }
 
-		if( !compactOverlay )
-		{
-			try
-			{
-				if( AppWindow?.Presenter?.Kind != AppWindowPresenterKind.Overlapped )
+		if( !compactOverlay ) {
+			try {
+				if( this.AppWindow?.Presenter?.Kind != AppWindowPresenterKind.Overlapped ) {
 					this.SetWindowType( AppWindowPresenterKind.Overlapped );
-				if( AppWindow?.Presenter is OverlappedPresenter presenter )
-				{
+				}
+				if( this.AppWindow?.Presenter is OverlappedPresenter presenter ) {
 					presenter.IsAlwaysOnTop = true;
 					presenter.IsMaximizable = false;
 					presenter.IsMinimizable = false;
 				}
+			} catch( Exception ex ) {
+				HackLogger.Warn( nameof( PipWindow ), $"Configuring overlapped PiP presenter failed: {ex.Message}", ex );
 			}
-			catch { }
 		}
+
 		WindowHelper.ApplyAppIcon( this );
-		if( HackAppHost.TryGetServices( out var sp ) )
-		{
-			sp?.GetOptional<IThemeController>()?.Attach( this );
-			sp?.GetOptional<ITypographyController>()?.Attach( this );
-		}
+		this._theme?.Attach( this );
+		this._typography?.Attach( this );
+		this.Closed += this.OnPipWindowClosed;
 		UiLockCoordinator.TrackWindow( this, FullWindowPresetKeys.PipWindow );
 	}
 
 	public void SetUiLocked( bool isLocked, string? activeOperation )
 	{
-		_isUiLocked = isLocked;
-		PipContentRoot.IsHitTestVisible = !isLocked;
-		ExitPipButton.IsEnabled = !isLocked;
-		ExitPipButton.IsHitTestVisible = !isLocked;
-		PipLockOverlay.Visibility = isLocked.ToVisibility();
-		ToolTipService.SetToolTip( PipLockOverlay, isLocked ? UiLockRules.FormatLockTooltip( activeOperation ) : null );
+		this._isUiLocked = isLocked;
+		this.PipContentRoot.IsHitTestVisible = !isLocked;
+		this.ExitPipButton.IsEnabled = !isLocked;
+		this.ExitPipButton.IsHitTestVisible = !isLocked;
+		this.PipLockOverlay.Visibility = isLocked.ToVisibility();
+		ToolTipService.SetToolTip( this.PipLockOverlay, isLocked ? UiLockRules.FormatLockTooltip( activeOperation ) : null );
 	}
 
 	public void SetPreview( ImageSource? source, string? statusText = null, string? title = null )
 	{
-		if( !string.IsNullOrWhiteSpace( title ) )
-			Title = title;
+		if( !string.IsNullOrWhiteSpace( title ) ) {
+			this.Title = title;
+		}
 		bool hasImage = source is not null;
-		PipImage.Source = source;
-		PipImage.Visibility = hasImage.ToVisibility();
-		PipEmptyText.Visibility = ( !hasImage ).ToVisibility();
-		PipEmptyText.Text = string.IsNullOrWhiteSpace( statusText ) ? "No preview available" : statusText;
+		this.PipImage.Source = source;
+		this.PipImage.Visibility = hasImage.ToVisibility();
+		this.PipEmptyText.Visibility = ( !hasImage ).ToVisibility();
+		this.PipEmptyText.Text = string.IsNullOrWhiteSpace( statusText ) ? "No preview available" : statusText;
+	}
+
+	private void OnPipWindowClosed( object sender, WindowEventArgs args )
+	{
+		this.Closed -= this.OnPipWindowClosed;
+		this._theme?.Detach( this );
+		this._typography?.Detach( this );
 	}
 
 	private void OnExitPipClicked( object sender, RoutedEventArgs e )
 	{
-		if( _isUiLocked )
+		if( this._isUiLocked ) {
 			return;
-		ReturnRequested?.Invoke( this, EventArgs.Empty );
+		}
+		this.ReturnRequested?.Invoke( this, EventArgs.Empty );
 	}
 
-	private void OnLockOverlayPointer( object sender, PointerRoutedEventArgs e ) => e.Handled = true;
-	private void OnLockOverlayRightTapped( object sender, RightTappedRoutedEventArgs e ) => e.Handled = true;
+	private void OnLockOverlayPointer( object sender, PointerRoutedEventArgs e )
+	{
+		e.Handled = true;
+	}
+
+	private void OnLockOverlayRightTapped( object sender, RightTappedRoutedEventArgs e )
+	{
+		e.Handled = true;
+	}
 }

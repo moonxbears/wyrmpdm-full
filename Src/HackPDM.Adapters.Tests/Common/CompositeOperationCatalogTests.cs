@@ -79,4 +79,35 @@ public sealed class CompositeOperationCatalogTests
 
 		Assert.Throws<InvalidOperationException>( () => catalog.RegisterReadExtension( duplicate ) );
 	}
+
+	[Fact]
+	public void ExtensibleCatalogDelegation_SupportsAddReplaceRemove_AndProtectsCoreOperations()
+	{
+		ExtensibleOperationCatalog backing = new( CoreOperationCatalog.Instance );
+		CompositeOperationCatalog catalog = new( backing, includeFullGraphExtensions: false );
+
+		OperationDescriptor original = new(
+			"pdm.full.metrics",
+			"analytics",
+			"Metrics v1",
+			"Read-only metrics.",
+			OperationKind.Query,
+			PdmOperationCapabilities.ReadOnly,
+			[] );
+		OperationDescriptor updated = original with { Title = "Metrics v2" };
+
+		catalog.AddQuery( original );
+		Assert.True( backing.TryGet( "pdm.full.metrics", out OperationDescriptor backed ) );
+		Assert.Equal( "Metrics v1", backed.Title );
+		Assert.Single( catalog.GetQueryExtensions() );
+
+		catalog.ReplaceQuery( "pdm.full.metrics", updated );
+		Assert.True( catalog.TryGet( "pdm.full.metrics", out OperationDescriptor replaced ) );
+		Assert.Equal( "Metrics v2", replaced.Title );
+
+		Assert.Throws<InvalidOperationException>( () => catalog.RemoveQuery( "pdm.execute_checkout" ) );
+		Assert.True( catalog.RemoveQuery( "pdm.full.metrics" ) );
+		Assert.False( backing.TryGet( "pdm.full.metrics", out _ ) );
+		Assert.Empty( catalog.GetQueryExtensions() );
+	}
 }

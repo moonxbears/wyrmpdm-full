@@ -22,7 +22,6 @@ using HackPDM.Full.Presentation.Navigation;
 using HackPDM.Infrastructure;
 using HackPDM.Presentation.Contracts;
 using HackPDM.Presentation.State;
-using HackPDM.UI.Kernel.Hosting;
 
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
@@ -75,6 +74,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	private readonly IPreviewImageLoader _previews;
 	private readonly IUiConfigStore _configStore;
 	private readonly FileManagerState? _state;
+	private readonly Func<IReadOnlyList<string>, string?, Task>? _locateInFileManagerAsync;
 	private readonly CancellationTokenSource _lifetimeCts = new();
 	private readonly CancellationTokenSource?[] _opSlots = new CancellationTokenSource?[ 7 ];
 
@@ -102,16 +102,25 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		IPdmReadClient readClient,
 		IPreviewImageLoader previews,
 		IUiConfigStore configStore,
-		FileManagerState? state = null )
+		FileManagerState? state = null,
+		Func<IReadOnlyList<string>, string?, Task>? locateInFileManagerAsync = null )
 	{
-		_graphService = graphService;
-		_details = details;
-		_directoryTree = directoryTree;
-		_readClient = readClient;
-		_previews = previews;
-		_configStore = configStore;
-		_state = state;
-		DetailStore = new EntryDetailStore( details );
+		ArgumentNullException.ThrowIfNull( graphService );
+		ArgumentNullException.ThrowIfNull( details );
+		ArgumentNullException.ThrowIfNull( directoryTree );
+		ArgumentNullException.ThrowIfNull( readClient );
+		ArgumentNullException.ThrowIfNull( previews );
+		ArgumentNullException.ThrowIfNull( configStore );
+
+		this._graphService = graphService;
+		this._details = details;
+		this._directoryTree = directoryTree;
+		this._readClient = readClient;
+		this._previews = previews;
+		this._configStore = configStore;
+		this._state = state;
+		this._locateInFileManagerAsync = locateInFileManagerAsync;
+		this.DetailStore = new EntryDetailStore( details );
 
 		GraphWorkspaceLayoutSettings layout = _configStore.GlobalData.WorkspaceLayout.GetGraphLayout();
 		UiGuards.RunSuppressed( ref _suppressLimitReload, () => {
@@ -300,12 +309,14 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	[RelayCommand( CanExecute = nameof( CanLocateDetail ) )]
 	private async Task LocateDetailAsync()
 	{
-		if( IsDisposed || _detailNode is not { } node )
+		if( this.IsDisposed || this._detailNode is not { } node || this._locateInFileManagerAsync is null ) {
 			return;
+		}
 		try {
 			string[] parts = node.Path.Split( PathSeparators, StringSplitOptions.RemoveEmptyEntries );
-			if( parts.Length >= 2 )
-				await HackAppHost.LocateInFileManagerAsync( parts[ 1..^1 ], node.Name );
+			if( parts.Length >= 2 ) {
+				await this._locateInFileManagerAsync( parts[ 1..^1 ], node.Name );
+			}
 		} catch( Exception ex ) {
 			HackLogger.Warn( LogCategory, $"Locating '{node.Name}' in file manager failed: {ex.Message}", ex );
 		}

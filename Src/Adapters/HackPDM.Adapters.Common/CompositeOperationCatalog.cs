@@ -1,15 +1,13 @@
-using System.Collections.Frozen;
-
 using HackPDM.Core.Contracts;
 using HackPDM.Full.Graph;
 
 namespace HackPDM.Adapters.Common;
 
 /// <summary>
-/// Composes Core's canonical <see cref="IOperationCatalog"/> with Full-only read projections,
-/// mechanically rejecting any extension that is not a strict read-only query.
+/// Composes Core's canonical <see cref="IExtensibleOperationCatalog"/> with Full-only read projections,
+/// delegating storage and strict read-only query validation directly to <c>HackPDM.Core</c>.
 /// </summary>
-public sealed class CompositeOperationCatalog : IOperationCatalog
+public sealed class CompositeOperationCatalog : IExtensibleOperationCatalog
 {
 	public static OperationDescriptor DependencyGraphDescriptor { get; } = new(
 		Name: "pdm.dependency_graph",
@@ -30,89 +28,72 @@ public sealed class CompositeOperationCatalog : IOperationCatalog
 		RequestClrType: null,
 		ResponseClrType: typeof( DependencyGraph ) );
 
-	private readonly Lock _gate = new();
-	private readonly IOperationCatalog _coreCatalog;
-	private readonly List<OperationDescriptor> _readExtensions = [];
-	private IReadOnlyList<OperationDescriptor> _all;
-	private FrozenDictionary<string, OperationDescriptor> _byName;
+	private readonly IExtensibleOperationCatalog _inner;
 
 	public CompositeOperationCatalog( IOperationCatalog? coreCatalog = null, bool includeFullGraphExtensions = true )
+		: this( CreateBackingCatalog( coreCatalog ), includeFullGraphExtensions )
 	{
-		_coreCatalog = coreCatalog ?? CoreOperationCatalog.Instance;
-		_all = _coreCatalog.GetAll().ToArray();
-		_byName = _all.ToFrozenDictionary( static d => d.Name, StringComparer.OrdinalIgnoreCase );
+	}
 
-		if( includeFullGraphExtensions )
-			RegisterReadExtension( DependencyGraphDescriptor );
+	public CompositeOperationCatalog( IExtensibleOperationCatalog innerCatalog, bool includeFullGraphExtensions = true )
+	{
+		ArgumentNullException.ThrowIfNull( innerCatalog );
+		this._inner = innerCatalog;
+
+		if( includeFullGraphExtensions && !this._inner.TryGet( DependencyGraphDescriptor.Name, out _ ) ) {
+			this._inner.AddQuery( DependencyGraphDescriptor );
+		}
 	}
 
 	public IReadOnlyList<OperationDescriptor> GetAll()
 	{
-		lock( _gate )
-			return _all;
-	}
-
-	public IReadOnlyList<OperationDescriptor> GetReadExtensions()
-	{
-		lock( _gate )
-			return _readExtensions.ToArray();
-	}
-
-	public IReadOnlySet<string> GetMutationNames()
-	{
-		lock( _gate )
-		{
-			return _all
-				.Where( static d => d.Kind == OperationKind.Mutation )
-				.Select( static d => d.Name )
-				.ToFrozenSet( StringComparer.OrdinalIgnoreCase );
-		}
+		return this._inner.GetAll();
 	}
 
 	public bool TryGet( string name, out OperationDescriptor descriptor )
 	{
-		ArgumentException.ThrowIfNullOrWhiteSpace( name );
-		FrozenDictionary<string, OperationDescriptor> map;
-		lock( _gate )
-			map = _byName;
-		return map.TryGetValue( name, out descriptor! );
+		return this._inner.TryGet( name, out descriptor );
+	}
+
+	public IReadOnlyList<OperationDescriptor> GetQueryExtensions()
+	{
+		return this._inner.GetQueryExtensions();
+	}
+
+	public IReadOnlyList<OperationDescriptor> GetReadExtensions()
+	{
+		return this._inner.GetQueryExtensions();
+	}
+
+	public IReadOnlySet<string> GetMutationNames()
+	{
+		return this._inner.GetMutationNames();
+	}
+
+	public void AddQuery( OperationDescriptor descriptor )
+	{
+		this._inner.AddQuery( descriptor );
 	}
 
 	public void RegisterReadExtension( OperationDescriptor descriptor )
 	{
-		ArgumentNullException.ThrowIfNull( descriptor );
-		if( string.IsNullOrWhiteSpace( descriptor.Name ) )
-			throw new ArgumentException( "Operation descriptor name cannot be empty.", nameof( descriptor ) );
+		this._inner.AddQuery( descriptor );
+	}
 
-		if( descriptor.Kind != OperationKind.Query )
-		{
-			throw new InvalidOperationException(
-				$"Server-mutation parity violation: Full extension '{descriptor.Name}' has Kind='{descriptor.Kind}', "
-				+ "but only OperationKind.Query extensions are permitted." );
-		}
+	public void ReplaceQuery( string operationName, OperationDescriptor replacement )
+	{
+		this._inner.ReplaceQuery( operationName, replacement );
+	}
 
-		if( !descriptor.Capabilities.HasFlag( PdmOperationCapabilities.ReadOnly ) )
-		{
-			throw new InvalidOperationException(
-				$"Server-mutation parity violation: Full extension '{descriptor.Name}' must declare PdmOperationCapabilities.ReadOnly." );
-		}
+	public bool RemoveQuery( string operationName )
+	{
+		return this._inner.RemoveQuery( operationName );
+	}
 
-		if( descriptor.Capabilities.HasFlag( PdmOperationCapabilities.Destructive )
-			|| descriptor.Capabilities.HasFlag( PdmOperationCapabilities.RequiresWorkspaceLock ) )
-		{
-			throw new InvalidOperationException(
-				$"Server-mutation parity violation: Full read extension '{descriptor.Name}' cannot declare Destructive or RequiresWorkspaceLock." );
-		}
-
-		lock( _gate )
-		{
-			if( _byName.ContainsKey( descriptor.Name ) )
-				throw new InvalidOperationException( $"Operation '{descriptor.Name}' is already registered in the catalog." );
-
-			_readExtensions.Add( descriptor );
-			OperationDescriptor[] combined = [ .. _coreCatalog.GetAll(), .. _readExtensions ];
-			_all = combined;
-			_byName = combined.ToFrozenDictionary( static d => d.Name, StringComparer.OrdinalIgnoreCase );
-		}
+	private static IExtensibleOperationCatalog CreateBackingCatalog( IOperationCatalog? coreCatalog )
+	{
+		return coreCatalog is IExtensibleOperationCatalog extensible
+			? extensible
+			: new ExtensibleOperationCatalog( coreCatalog ?? CoreOperationCatalog.Instance );
 	}
 }

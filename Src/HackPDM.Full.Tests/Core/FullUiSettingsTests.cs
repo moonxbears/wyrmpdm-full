@@ -1,32 +1,87 @@
+using System.Text.Json.Serialization.Metadata;
+
 namespace HackPDM.Tests.Core;
 
 public sealed class UiSettingsTests
 {
-	private static AppUiConfig Deserialize( string json ) => JsonSerializer.Deserialize<AppUiConfig>( json, AppUiConfig.JsonOptions )!;
+	private sealed class RecordingSchemaRegistry : ISchemaRegistry
+	{
+		public List<IJsonTypeInfoResolver> Resolvers { get; } = [];
+		public Dictionary<string, Action<AppUiConfig, JsonElement>> Recoverers { get; } = new( StringComparer.OrdinalIgnoreCase );
+		public ISettingsSchemaRegistry SettingsSchemas { get; } = new SettingsSchemaRegistry();
+		public IWindowPresetRegistry WindowPresets { get; } = new WindowPresetRegistry();
+
+		public void RegisterJsonTypeInfoResolver( IJsonTypeInfoResolver resolver )
+		{
+			this.Resolvers.Add( resolver );
+		}
+
+		public void RegisterUiConfigSectionRecoverer( string sectionName, Action<AppUiConfig, JsonElement> recover )
+		{
+			this.Recoverers[ sectionName ] = recover;
+		}
+	}
+
+	private static AppUiConfig Deserialize( string json )
+	{
+		return JsonSerializer.Deserialize<AppUiConfig>( json, AppUiConfig.JsonOptions )!;
+	}
+
 	private static AppUiConfig RoundTrip( AppUiConfig config )
-		=> Deserialize( JsonSerializer.Serialize( config, AppUiConfig.JsonOptions ) );
+	{
+		return Deserialize( JsonSerializer.Serialize( config, AppUiConfig.JsonOptions ) );
+	}
 
 	[Fact]
-	public void WindowPresetKeys_MatchDefaultPresetWindowConfigEntries()
+	public void WindowPresetKeys_MatchKernelDefaults_AndExposeFullPresetKeys()
 	{
 		WindowSettingsData defaults = new();
-		FullWindowPresetKeys.EnsureDefaults( defaults );
-		string[] expectedKeys =
+		string[] expectedKernelKeys =
 		[
 			WindowPresetKeys.MainWindow, WindowPresetKeys.ProfileManager, WindowPresetKeys.OdooSettings, WindowPresetKeys.OdooSettingsView,
 			WindowPresetKeys.HackSettings, WindowPresetKeys.HackSettingsView, WindowPresetKeys.ConfigSettings, WindowPresetKeys.HackFileManager,
-			FullWindowPresetKeys.DependencyGraph, WindowPresetKeys.NotLoggedIn, WindowPresetKeys.MessageBox, WindowPresetKeys.StatusDialogView,
+			WindowPresetKeys.NotLoggedIn, WindowPresetKeys.MessageBox, WindowPresetKeys.StatusDialogView,
 			WindowPresetKeys.StatusDialogViewMinimal, WindowPresetKeys.SearchOdooView, WindowPresetKeys.SearchOdooViewMinimal,
-			FullWindowPresetKeys.OdooFileTypeManagerView, WindowPresetKeys.ApplicationSettingsView,
-			WindowPresetKeys.AppSettings, FullWindowPresetKeys.PipWindow,
+			WindowPresetKeys.ApplicationSettingsView, WindowPresetKeys.AppSettings,
 		];
 
-		Assert.All( expectedKeys, key => Assert.True( defaults.PresetWindowConfig.ContainsKey( key ), $"Missing preset '{key}'" ) );
-		Assert.Equal( expectedKeys.Length, defaults.PresetWindowConfig.Count );
+		Assert.All( expectedKernelKeys, key => Assert.True( defaults.PresetWindowConfig.ContainsKey( key ), $"Missing kernel preset '{key}'" ) );
+		Assert.Equal( expectedKernelKeys.Length, defaults.PresetWindowConfig.Count );
+		Assert.Equal( "DependencyGraph", FullWindowPresetKeys.DependencyGraph );
+		Assert.Equal( "OdooFileTypeManagerView", FullWindowPresetKeys.OdooFileTypeManagerView );
+		Assert.Equal( "PipWindow", FullWindowPresetKeys.PipWindow );
 		Assert.Equal( "OdooSettings", WindowPresetKeys.OdooSettings );
 		Assert.Equal( "OdooSettingsView", WindowPresetKeys.OdooSettingsView );
 		Assert.Equal( "HackSettings", WindowPresetKeys.HackSettings );
 		Assert.Equal( "HackSettingsView", WindowPresetKeys.HackSettingsView );
+	}
+
+	[Fact]
+	public void RegisterSchema_RegistersJsonContextSchemasAndSectionRecoverers()
+	{
+		RecordingSchemaRegistry schema = new();
+
+		FullUiConfigExtensions.RegisterSchema( schema );
+
+		Assert.Contains( FullUiConfigJsonContext.Default, schema.Resolvers );
+		Assert.True( schema.SettingsSchemas.TryGet( FullUiConfigExtensions.ThemeSectionKey, out ISettingsSectionDescriptor? themeDesc ) );
+		Assert.Equal( typeof( ThemeSettings ), themeDesc!.ValueType );
+		Assert.True( schema.SettingsSchemas.TryGet( FullUiConfigExtensions.AccessibilitySectionKey, out ISettingsSectionDescriptor? a11yDesc ) );
+		Assert.Equal( typeof( AccessibilitySettings ), a11yDesc!.ValueType );
+		Assert.True( schema.Recoverers.ContainsKey( FullUiConfigExtensions.ThemeSectionKey ) );
+		Assert.True( schema.Recoverers.ContainsKey( FullUiConfigExtensions.AccessibilitySectionKey ) );
+
+		AppUiConfig recovered = new();
+		using JsonDocument themeDoc = JsonDocument.Parse( """{"Palette":"NavyBlue","Form":"Fancy"}""" );
+		schema.Recoverers[ FullUiConfigExtensions.ThemeSectionKey ]( recovered, themeDoc.RootElement );
+		Assert.Equal( PaletteName.NavyBlue, recovered.GetTheme().Palette );
+		Assert.Equal( FormName.Fancy, recovered.GetTheme().Form );
+
+		using JsonDocument a11yDoc = JsonDocument.Parse( """{"TextSize":"Large","FontFamily":"Barlow","HighContrastText":true}""" );
+		schema.Recoverers[ FullUiConfigExtensions.AccessibilitySectionKey ]( recovered, a11yDoc.RootElement );
+		Assert.Equal( TextSize.Large, recovered.GetAccessibility().TextSize );
+		Assert.Equal( UiFontFamily.Barlow, recovered.GetAccessibility().FontFamily );
+		Assert.True( recovered.GetAccessibility().HighContrastText );
 	}
 
 	[Fact]
@@ -160,10 +215,11 @@ public sealed class UiSettingsTests
 
 		foreach( string key in new[]
 		{
-			WindowPresetKeys.MainWindow, FullWindowPresetKeys.DependencyGraph, WindowPresetKeys.AppSettings,
-			FullWindowPresetKeys.PipWindow, WindowPresetKeys.StatusDialogViewMinimal, WindowPresetKeys.SearchOdooViewMinimal,
-		} )
+			WindowPresetKeys.MainWindow, WindowPresetKeys.AppSettings,
+			WindowPresetKeys.StatusDialogViewMinimal, WindowPresetKeys.SearchOdooViewMinimal,
+		} ) {
 			Assert.True( windows.ContainsKey( key ) );
+		}
 	}
 
 	[Fact]

@@ -41,12 +41,15 @@
     <Using Include="HackPDM.Core.Queries" />
     <Using Include="HackPDM.Core.Services" />
     <Using Include="HackPDM.Presentation.Contracts" />
+    <Using Include="HackPDM.Presentation.Pipelines" />
+    <Using Include="HackPDM.UI.Contracts" />
     <Using Include="HackPDM.Adapters.AutomationBridge.Tests.TestHelpers" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
     <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Presentation\HackPDM.Presentation.csproj" />
+    <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.UI.Contracts\HackPDM.UI.Contracts.csproj" />
     <ProjectReference Include="..\..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
     <ProjectReference Include="..\HackPDM.Adapters.AutomationBridge\HackPDM.Adapters.AutomationBridge.csproj" />
   </ItemGroup>

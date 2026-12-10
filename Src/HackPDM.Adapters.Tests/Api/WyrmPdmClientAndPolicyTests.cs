@@ -175,6 +175,205 @@ public sealed class WyrmPdmClientAndPolicyTests
 		await Assert.ThrowsAsync<InvalidOperationException>( () => uncatalogued.ClearResumableDownloadAsync() );
 	}
 
+	[Fact]
+	public async Task PolicyGuardedWorkflowService_PushesCallContextDuringExecution_AndEnforcesCustomMonotonicEvaluator()
+	{
+		FakeSessionContext session = new( PdmExecutionPolicy.HeadlessSafeDefault with { RequirePlanConfirmationToken = false } );
+		PdmCallContextAccessor callAccessor = new();
+		PdmPolicyEvaluatorRegistry evaluators = new();
+		evaluators.Add( new DenyPrincipalOnCommitEvaluator( "blocked-bot" ) );
+		PdmPolicyGate policyGate = new( evaluators );
+		CompositeOperationCatalog catalog = new( CoreOperationCatalog.Instance, includeFullGraphExtensions: true );
+
+		CallContextCapturingWorkflowService inner = new( callAccessor );
+		PdmCallContext beforeCall = callAccessor.Current;
+
+		PdmCallContext allowedCall = new( "call-allow", "allowed-bot", "sdk" );
+		PolicyGuardedWorkflowService allowedClient = new( inner, session, policyGate, catalog, allowedCall, callAccessor );
+
+		PdmResult<CheckoutOutcomeDto> checkoutRes = await allowedClient.ExecuteCheckoutAsync( new ExecuteCheckoutCommand( [ 42 ] ) );
+		Assert.True( checkoutRes.IsSuccess );
+		Assert.Equal( "call-allow", inner.ObservedCallContext?.CallId );
+		Assert.Equal( "allowed-bot", inner.ObservedCallContext?.CallerPrincipal );
+		Assert.Equal( beforeCall.CallId, callAccessor.Current.CallId );
+
+		PdmCallContext blockedCall = new( "call-block", "blocked-bot", "sdk" );
+		PolicyGuardedWorkflowService blockedClient = new( inner, session, policyGate, catalog, blockedCall, callAccessor );
+
+		PdmResult<CommitOutcomeDto> deniedCommit = await blockedClient.ExecuteCommitAsync(
+			new ExecuteCommitCommand( LocalPaths: [ "C:\\vault\\a.sldprt" ], Comment: "msg" ) );
+		Assert.False( deniedCommit.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, deniedCommit.Error?.Code );
+		Assert.DoesNotContain( "pdm.execute_commit", inner.InvokedOperations );
+		Assert.Equal( beforeCall.CallId, callAccessor.Current.CallId );
+
+		PdmResult<CommitOutcomeDto> allowedCommit = await allowedClient.ExecuteCommitAsync(
+			new ExecuteCommitCommand( LocalPaths: [ "C:\\vault\\a.sldprt" ], Comment: "msg" ) );
+		Assert.True( allowedCommit.IsSuccess );
+		Assert.Equal( "allowed-bot", inner.ObservedCallContext?.CallerPrincipal );
+		Assert.Equal( beforeCall.CallId, callAccessor.Current.CallId );
+	}
+
+	private sealed class DenyPrincipalOnCommitEvaluator( string blockedPrincipal ) : IPdmPolicyEvaluator
+	{
+		public string PolicyId => "test.deny-principal-commit";
+		public int Priority => 20;
+
+		public PdmResult Evaluate(
+			OperationDescriptor operation,
+			PdmCallContext call,
+			IPdmSessionContext session,
+			object? command )
+		{
+			if( string.Equals( operation.Name, "pdm.execute_commit", StringComparison.OrdinalIgnoreCase )
+				&& string.Equals( call.CallerPrincipal, blockedPrincipal, StringComparison.Ordinal ) ) {
+				return PdmResult.Failure( PdmErrorCode.PolicyDenied, $"Caller '{blockedPrincipal}' cannot commit." );
+			}
+			return PdmResult.Success();
+		}
+	}
+
+	private sealed class CallContextCapturingWorkflowService( IPdmCallContextAccessor accessor ) : IPdmWorkflowService
+	{
+		private readonly FakeWorkflowService _inner = new();
+
+		public PdmCallContext? ObservedCallContext { get; private set; }
+		public IReadOnlyList<string> InvokedOperations => this._inner.InvokedOperations;
+		public IPdmOperationLock OperationLock => this._inner.OperationLock;
+		public bool HasActiveCommit => this._inner.HasActiveCommit;
+
+		public Task<PdmResult<SessionStatusDto>> SignInAsync( SignInCommand command, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default )
+		{
+			this.ObservedCallContext = accessor.Current;
+			return this._inner.SignInAsync( command, progress, ct );
+		}
+
+		public Task<PdmResult> SignOutAsync( CancellationToken ct = default )
+		{
+			this.ObservedCallContext = accessor.Current;
+			return this._inner.SignOutAsync( ct );
+		}
+
+		public Task<PdmResult<GetLatestPlanDto>> PlanGetLatestAsync( PlanGetLatestRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanGetLatestAsync( request, ct );
+		}
+
+		public Task<PdmResult<DownloadOutcomeDto>> ExecuteGetLatestAsync( ExecuteGetLatestCommand command, IProgress<PdmProgressEvent>? progress = null, OperationPauseController? pause = null, CancellationToken ct = default )
+		{
+			this.ObservedCallContext = accessor.Current;
+			return this._inner.ExecuteGetLatestAsync( command, progress, pause, ct );
+		}
+
+		public Task<PdmResult<CheckoutPlanDto>> PlanCheckoutAsync( PlanCheckoutRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanCheckoutAsync( request, ct );
+		}
+
+		public Task<PdmResult<CheckoutOutcomeDto>> ExecuteCheckoutAsync( ExecuteCheckoutCommand command, IProgress<PdmProgressEvent>? progress = null, OperationPauseController? pause = null, CancellationToken ct = default )
+		{
+			this.ObservedCallContext = accessor.Current;
+			return this._inner.ExecuteCheckoutAsync( command, progress, pause, ct );
+		}
+
+		public Task<PdmResult<UnCheckoutPlanDto>> PlanUnCheckoutAsync( PlanUnCheckoutRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanUnCheckoutAsync( request, ct );
+		}
+
+		public Task<PdmResult<UnCheckoutOutcomeDto>> ExecuteUnCheckoutAsync( ExecuteUnCheckoutCommand command, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default )
+		{
+			this.ObservedCallContext = accessor.Current;
+			return this._inner.ExecuteUnCheckoutAsync( command, progress, ct );
+		}
+
+		public Task<PdmResult<CommitPlanDto>> PlanCommitAsync( PlanCommitRequest request, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default )
+		{
+			return this._inner.PlanCommitAsync( request, progress, ct );
+		}
+
+		public Task<PdmResult<CommitOutcomeDto>> ExecuteCommitAsync( ExecuteCommitCommand command, IProgress<PdmProgressEvent>? progress = null, OperationPauseController? pause = null, CancellationToken ct = default )
+		{
+			this.ObservedCallContext = accessor.Current;
+			return this._inner.ExecuteCommitAsync( command, progress, pause, ct );
+		}
+
+		public Task<PdmResult<DeletePlanDto>> PlanLogicalDeleteAsync( PlanLogicalDeleteRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanLogicalDeleteAsync( request, ct );
+		}
+
+		public Task<PdmResult<DeleteOutcomeDto>> ExecuteLogicalDeleteAsync( ExecuteLogicalDeleteCommand command, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default )
+		{
+			return this._inner.ExecuteLogicalDeleteAsync( command, progress, ct );
+		}
+
+		public Task<PdmResult<RestorePlanDto>> PlanRestoreDeletedAsync( PlanRestoreRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanRestoreDeletedAsync( request, ct );
+		}
+
+		public Task<PdmResult<RestoreOutcomeDto>> ExecuteRestoreDeletedAsync( ExecuteRestoreCommand command, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default )
+		{
+			return this._inner.ExecuteRestoreDeletedAsync( command, progress, ct );
+		}
+
+		public Task<PdmResult<PermanentDeletePlanDto>> PlanPermanentDeleteAsync( PlanPermanentDeleteRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanPermanentDeleteAsync( request, ct );
+		}
+
+		public Task<PdmResult<DeleteOutcomeDto>> ExecutePermanentDeleteAsync( ExecutePermanentDeleteCommand command, IProgress<PdmProgressEvent>? progress = null, CancellationToken ct = default )
+		{
+			return this._inner.ExecutePermanentDeleteAsync( command, progress, ct );
+		}
+
+		public Task<PdmResult<VersionDownloadPlanDto>> PlanVersionDownloadAsync( PlanVersionDownloadRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanVersionDownloadAsync( request, ct );
+		}
+
+		public Task<PdmResult<DownloadOutcomeDto>> ExecuteDownloadVersionsAsync( ExecuteDownloadVersionsCommand command, IProgress<PdmProgressEvent>? progress = null, OperationPauseController? pause = null, CancellationToken ct = default )
+		{
+			return this._inner.ExecuteDownloadVersionsAsync( command, progress, pause, ct );
+		}
+
+		public Task<PdmResult<PreviewUploadOutcomeDto>> UploadPreviewImageAsync( UploadPreviewImageCommand command, CancellationToken ct = default )
+		{
+			return this._inner.UploadPreviewImageAsync( command, ct );
+		}
+
+		public Task<PdmResult<LocalDeletePlanDto>> PlanLocalDeleteAsync( PlanLocalDeleteRequest request, CancellationToken ct = default )
+		{
+			return this._inner.PlanLocalDeleteAsync( request, ct );
+		}
+
+		public Task<PdmResult<LocalDeleteOutcomeDto>> ExecuteLocalDeleteAsync( ExecuteLocalDeleteCommand command, CancellationToken ct = default )
+		{
+			return this._inner.ExecuteLocalDeleteAsync( command, ct );
+		}
+
+		public Task<PdmResult<DownloadOutcomeDto>> ExecuteResumeDownloadAsync( IProgress<PdmProgressEvent>? progress = null, OperationPauseController? pause = null, CancellationToken ct = default )
+		{
+			return this._inner.ExecuteResumeDownloadAsync( progress, pause, ct );
+		}
+
+		public Task<PdmResult> ClearResumableDownloadAsync( CancellationToken ct = default )
+		{
+			return this._inner.ClearResumableDownloadAsync( ct );
+		}
+
+		public bool PrepareForShutdown()
+		{
+			return this._inner.PrepareForShutdown();
+		}
+
+		public Task WaitActiveCommitCleanupAsync( TimeSpan timeout )
+		{
+			return this._inner.WaitActiveCommitCleanupAsync( timeout );
+		}
+	}
+
 	private sealed class EmptyOperationCatalog : IOperationCatalog
 	{
 		public IReadOnlyList<OperationDescriptor> GetAll()

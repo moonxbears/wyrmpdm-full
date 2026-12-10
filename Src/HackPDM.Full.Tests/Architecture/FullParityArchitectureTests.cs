@@ -62,6 +62,7 @@ public sealed class FullParityArchitectureTests
 		"HackPDM.Full.Presentation",
 		"HackPDM.Full.Theming",
 		"HackPDM.Presentation",
+		"HackPDM.UI.Contracts",
 		"HackPDM.Lite",
 	];
 
@@ -223,7 +224,8 @@ public sealed class FullParityArchitectureTests
 				bool isUi = refName.StartsWith( "Microsoft.UI.", StringComparison.OrdinalIgnoreCase )
 					|| refName.StartsWith( "Uno.", StringComparison.OrdinalIgnoreCase )
 					|| string.Equals( refName, "Uno", StringComparison.OrdinalIgnoreCase )
-					|| string.Equals( refName, "Microsoft.WinUI", StringComparison.OrdinalIgnoreCase );
+					|| string.Equals( refName, "Microsoft.WinUI", StringComparison.OrdinalIgnoreCase )
+					|| string.Equals( refName, "HackPDM.UI.Contracts", StringComparison.OrdinalIgnoreCase );
 				Assert.False( isUi, $"{assemblyName} references forbidden UI assembly '{refName}'." );
 			}
 		}
@@ -303,7 +305,8 @@ public sealed class FullParityArchitectureTests
 				.Where( static name =>
 					name.StartsWith( "Microsoft.UI.", StringComparison.OrdinalIgnoreCase )
 					|| name.StartsWith( "Uno.", StringComparison.OrdinalIgnoreCase )
-					|| string.Equals( name, "Uno", StringComparison.OrdinalIgnoreCase ) )
+					|| string.Equals( name, "Uno", StringComparison.OrdinalIgnoreCase )
+					|| string.Equals( name, "HackPDM.UI.Contracts", StringComparison.OrdinalIgnoreCase ) )
 				.ToArray();
 			Assert.True( uiRefs.Length == 0, $"{asm.GetName().Name} references forbidden UI assemblies: {string.Join( ", ", uiRefs )}" );
 		}
