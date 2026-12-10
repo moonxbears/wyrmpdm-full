@@ -66,6 +66,27 @@ function Invoke-GitCapture {
     return ($out -join "`n").Trim()
 }
 
+function Test-GitExitCode {
+    param(
+        [string[]]$GitArgs,
+        [string]$RepoPath
+    )
+    $prevPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if ($RepoPath) {
+            & git -C $RepoPath @GitArgs 2>&1 | Out-Null
+        }
+        else {
+            & git @GitArgs 2>&1 | Out-Null
+        }
+        return ($LASTEXITCODE -eq 0)
+    }
+    finally {
+        $ErrorActionPreference = $prevPreference
+    }
+}
+
 $repoRoot = Invoke-GitCapture -GitArgs @("rev-parse", "--show-toplevel")
 $submoduleRel = "deps/lite"
 $submodulePath = Join-Path $repoRoot "deps\lite"
@@ -118,14 +139,12 @@ $liteCurrentBranch = Invoke-GitCapture -RepoPath $submodulePath -GitArgs @("rev-
 
 Invoke-Git -RepoPath $submodulePath -GitArgs @("fetch", "origin", $liteBranch)
 
-& git -C $submodulePath merge-base --is-ancestor $liteHead "origin/$liteBranch" 2>$null
-$liteAlreadyPushed = ($LASTEXITCODE -eq 0) -and (-not $liteWouldCommit)
+$hasLiteRemoteBranch = Test-GitExitCode -RepoPath $submodulePath -GitArgs @("rev-parse", "--verify", "--quiet", "origin/$liteBranch")
+$liteAlreadyPushed = $hasLiteRemoteBranch -and (Test-GitExitCode -RepoPath $submodulePath -GitArgs @("merge-base", "--is-ancestor", $liteHead, "origin/$liteBranch")) -and (-not $liteWouldCommit)
 
 if (-not $liteAlreadyPushed) {
-    & git -C $submodulePath rev-parse --verify --quiet "origin/$liteBranch" 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        & git -C $submodulePath merge-base --is-ancestor "origin/$liteBranch" $liteHead 2>$null
-        if ($LASTEXITCODE -ne 0) {
+    if ($hasLiteRemoteBranch) {
+        if (-not (Test-GitExitCode -RepoPath $submodulePath -GitArgs @("merge-base", "--is-ancestor", "origin/$liteBranch", $liteHead))) {
             throw "$submoduleRel ($liteShort) has diverged from origin/$liteBranch. Pull/rebase inside $submoduleRel first."
         }
     }
@@ -211,8 +230,7 @@ else {
 # ---------------------------------------------------------------------------
 Write-Host "==> [3/3] Pushing wyrmpdm-full ($fullBranch)..." -ForegroundColor Cyan
 
-& git -C $repoRoot rev-parse --verify --quiet "origin/$fullBranch" 2>$null | Out-Null
-$hasRemoteBranch = ($LASTEXITCODE -eq 0)
+$hasRemoteBranch = Test-GitExitCode -RepoPath $repoRoot -GitArgs @("rev-parse", "--verify", "--quiet", "origin/$fullBranch")
 
 $aheadCount = if ($hasRemoteBranch) {
     [int](Invoke-GitCapture -RepoPath $repoRoot -GitArgs @("rev-list", "--count", "origin/$fullBranch..HEAD"))
@@ -229,11 +247,13 @@ if ($aheadCount -gt 0) {
         Write-Host "[DryRun] Would push $aheadCount commit(s) from wyrmpdm-full ($fullBranch) to origin/$fullBranch" -ForegroundColor Yellow
     }
     else {
+        # Step 1 already validated/pushed deps/lite (including detached HEAD); pass --recurse-submodules=no
+        # so push.recurseSubmodules=on-demand cannot fail on a detached-HEAD submodule before pre-push runs.
         if ($hasRemoteBranch) {
-            Invoke-Git -RepoPath $repoRoot -GitArgs @("push", "origin", $fullBranch)
+            Invoke-Git -RepoPath $repoRoot -GitArgs @("push", "--recurse-submodules=no", "origin", $fullBranch)
         }
         else {
-            Invoke-Git -RepoPath $repoRoot -GitArgs @("push", "-u", "origin", $fullBranch)
+            Invoke-Git -RepoPath $repoRoot -GitArgs @("push", "--recurse-submodules=no", "-u", "origin", $fullBranch)
         }
     }
 }

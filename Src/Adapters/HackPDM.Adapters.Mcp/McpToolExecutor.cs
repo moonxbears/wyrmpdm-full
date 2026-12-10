@@ -48,7 +48,7 @@ public sealed class McpToolExecutor(
 		if( paramValidation is not null )
 			return McpErrorMapper.ToErrorToolResult( paramValidation );
 
-		IProgress<PdmProgressEvent>? progress = CreateProgressBridge( context, ct );
+		ThrottledMcpProgressBridge? progress = CreateProgressBridge( context, ct );
 
 		try
 		{
@@ -65,6 +65,11 @@ public sealed class McpToolExecutor(
 		catch( Exception ex )
 		{
 			return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.InternalError, ex.Message ) );
+		}
+		finally
+		{
+			if( progress is not null )
+				await progress.FlushAsync().ConfigureAwait( false );
 		}
 	}
 
@@ -402,7 +407,7 @@ public sealed class McpToolExecutor(
 			? fallback
 			: McpJsonSerialization.DeserializeArguments<T>( args ) ?? fallback;
 
-	private static IProgress<PdmProgressEvent>? CreateProgressBridge(
+	private static ThrottledMcpProgressBridge? CreateProgressBridge(
 		RequestContext<CallToolRequestParams> context,
 		CancellationToken ct )
 	{
@@ -417,6 +422,8 @@ public sealed class McpToolExecutor(
 		ProgressToken token,
 		CancellationToken ct ) : IProgress<PdmProgressEvent>
 	{
+		private readonly Lock _gate = new();
+		private readonly List<Task> _pending = [];
 		private long _lastTransferTickMs;
 
 		public void Report( PdmProgressEvent ev )
@@ -440,7 +447,34 @@ public sealed class McpToolExecutor(
 				Message = ev.Message ?? ev.Phase ?? ev.Kind.ToString(),
 			};
 
-			_ = server.NotifyProgressAsync( token, value, cancellationToken: ct );
+			Task sendTask = SendSafeAsync( value );
+			lock( _gate )
+				_pending.Add( sendTask );
+		}
+
+		public Task FlushAsync()
+		{
+			Task[] snapshot;
+			lock( _gate )
+			{
+				if( _pending.Count == 0 )
+					return Task.CompletedTask;
+				snapshot = [ .. _pending ];
+				_pending.Clear();
+			}
+			return Task.WhenAll( snapshot );
+		}
+
+		private async Task SendSafeAsync( ProgressNotificationValue value )
+		{
+			try
+			{
+				await server.NotifyProgressAsync( token, value, cancellationToken: ct ).ConfigureAwait( false );
+			}
+			catch( Exception )
+			{
+				// Progress notifications are best-effort; observe cancellation/disconnect faults cleanly.
+			}
 		}
 	}
 }

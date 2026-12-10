@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Text.Json;
 
@@ -179,16 +180,21 @@ public sealed class McpAdapterTests
 		Assert.Contains( tools, static t => t.Name == "pdm_dependency_graph" );
 
 		// Progress forwarding via _meta.progressToken
-		List<ProgressNotificationValue> progressUpdates = [];
-		Progress<ProgressNotificationValue> progress = new( progressUpdates.Add );
+		ConcurrentQueue<ProgressNotificationValue> progressUpdates = new();
+		TaskCompletionSource<ProgressNotificationValue> firstProgress = new( TaskCreationOptions.RunContinuationsAsynchronously );
+		IProgress<ProgressNotificationValue> progress = new SynchronousTestProgress<ProgressNotificationValue>( value =>
+		{
+			progressUpdates.Enqueue( value );
+			firstProgress.TrySetResult( value );
+		} );
 		CallToolResult execResult = await client.CallToolAsync(
 			"pdm_execute_checkout",
 			new Dictionary<string, object?> { [ "entryIds" ] = new[] { 10, 20 } },
 			progress: progress );
 		Assert.False( execResult.IsError ?? false );
 
-		// Allow async progress notifications to flush
-		await Task.Delay( 50 );
+		ProgressNotificationValue received = await firstProgress.Task.WaitAsync( TimeSpan.FromSeconds( 5 ) );
+		Assert.NotNull( received );
 		Assert.NotEmpty( progressUpdates );
 
 		// RequirePlanConfirmationToken blocks permanent delete without expectedPlanDigest
@@ -425,6 +431,11 @@ public sealed class McpAdapterTests
 			_cts.Dispose();
 			await _sp.DisposeAsync().ConfigureAwait( false );
 		}
+	}
+
+	private sealed class SynchronousTestProgress<T>( Action<T> onReport ) : IProgress<T>
+	{
+		public void Report( T value ) => onReport( value );
 	}
 
 	private sealed class NoOpWatcher : ILocalFileWatcher

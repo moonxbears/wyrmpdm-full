@@ -1,5 +1,6 @@
 namespace HackPDM.Adapters.AutomationBridge.Tests;
 
+[Collection( SharedStateCollection.Name )]
 public class AutomationBridgeHardeningTests
 {
 	private static AutomationRegistry CreateRegistry()

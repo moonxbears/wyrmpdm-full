@@ -2,7 +2,9 @@
 # Repo-tracked pre-push hook for wyrmpdm-full.
 # Enable once per clone with:
 #   git config core.hooksPath .githooks
-#   git config push.recurseSubmodules on-demand
+# Note: Do NOT set push.recurseSubmodules=on-demand if deps/lite may be in detached HEAD,
+# because Git runs recursive submodule push before this hook and rejects detached HEAD.
+# This hook validates and pushes deps/lite directly to origin/<branch> (even from detached HEAD).
 
 set -euo pipefail
 
@@ -64,12 +66,12 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     echo "pre-push: Checking '${SUBMODULE_PATH}' commit ${TARGET_SHA:0:7} against origin/${LITE_BRANCH}..."
     git -C "${SUBMODULE_PATH}" fetch --quiet origin "${LITE_BRANCH}"
 
-    if git -C "${SUBMODULE_PATH}" merge-base --is-ancestor "${TARGET_SHA}" "origin/${LITE_BRANCH}" 2>/dev/null; then
-        continue
-    fi
-
-    # Ensure fast-forward before auto-pushing deps/lite
     if git -C "${SUBMODULE_PATH}" rev-parse --verify --quiet "origin/${LITE_BRANCH}" >/dev/null; then
+        if git -C "${SUBMODULE_PATH}" merge-base --is-ancestor "${TARGET_SHA}" "origin/${LITE_BRANCH}" 2>/dev/null; then
+            continue
+        fi
+
+        # Ensure fast-forward before auto-pushing deps/lite
         if ! git -C "${SUBMODULE_PATH}" merge-base --is-ancestor "origin/${LITE_BRANCH}" "${TARGET_SHA}" 2>/dev/null; then
             echo "pre-push: ERROR: '${SUBMODULE_PATH}' commit ${TARGET_SHA:0:7} has diverged from origin/${LITE_BRANCH}." >&2
             echo "pre-push: Pull/rebase inside '${SUBMODULE_PATH}' before pushing." >&2
@@ -77,7 +79,12 @@ while read -r local_ref local_oid remote_ref remote_oid; do
         fi
     fi
 
-    echo "pre-push: Pushing '${SUBMODULE_PATH}' (${TARGET_SHA:0:7}) to origin/${LITE_BRANCH}..."
+    SUB_BRANCH="$(git -C "${SUBMODULE_PATH}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
+    if [ "${SUB_BRANCH}" = "HEAD" ]; then
+        echo "pre-push: '${SUBMODULE_PATH}' is in detached HEAD; pushing ${TARGET_SHA:0:7} directly to origin/${LITE_BRANCH}..."
+    else
+        echo "pre-push: Pushing '${SUBMODULE_PATH}' (${TARGET_SHA:0:7}) to origin/${LITE_BRANCH}..."
+    fi
     if ! git -C "${SUBMODULE_PATH}" push origin "${TARGET_SHA}:refs/heads/${LITE_BRANCH}"; then
         echo "pre-push: ERROR: Failed to push '${SUBMODULE_PATH}' to origin/${LITE_BRANCH}. Aborting wyrmpdm-full push." >&2
         exit 1

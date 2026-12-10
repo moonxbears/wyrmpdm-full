@@ -30,6 +30,7 @@
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
     <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('windows'))">10.0.17763.0</SupportedOSPlatformVersion>
+    <DefaultLanguage>en-US</DefaultLanguage>
     <ApplicationIcon>Assets\hackpdm-icon.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -112,7 +113,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="..\..\BannedSymbols.Full.txt" Condition="Exists('..\..\BannedSymbols.Full.txt')" Link="BannedSymbols.txt" />
+    <AdditionalFiles Include="..\..\BannedSymbols.Full.txt" Condition="Exists('..\..\BannedSymbols.Full.txt')" Link="BannedSymbols.Full.txt" />
     <AdditionalFiles Include="$(LiteRepoRoot)\BannedSymbols.txt" Condition="!Exists('..\..\BannedSymbols.Full.txt')" Link="BannedSymbols.txt" />
   </ItemGroup>
 

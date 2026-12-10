@@ -293,6 +293,7 @@ public class AutomationAwareDialogServiceTests
 	}
 }
 
+[Collection( SharedStateCollection.Name )]
 public class AutomationBridgeTests
 {
 	private static (AutomationRegistry Registry, AutomationOptions Options) Setup()
