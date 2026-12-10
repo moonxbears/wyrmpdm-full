@@ -31,8 +31,7 @@ internal sealed class TempDir : IDisposable
 
 	public void Dispose()
 	{
-		TestKit.TryIgnore( () =>
-		{
+		TestKit.TryIgnore( () => {
 			if( Directory.Exists( Path ) )
 				Directory.Delete( Path, recursive: true );
 		} );
@@ -80,13 +79,10 @@ internal static class TestKit
 
 	public static bool TryIgnore( Action action )
 	{
-		try
-		{
+		try {
 			action();
 			return true;
-		}
-		catch
-		{
+		} catch {
 			return false;
 		}
 	}
@@ -103,18 +99,15 @@ internal static class TestKit
 		TaskCompletionSource locked = Tcs();
 		TaskCompletionSource release = Tcs();
 		Task holder;
-		using( ExecutionContext.SuppressFlow() )
-		{
-			holder = Task.Run( async () =>
-			{
+		using( ExecutionContext.SuppressFlow() ) {
+			holder = Task.Run( async () => {
 				using IDisposable lease = opLock.AcquireOrThrow( operationName );
 				locked.TrySetResult();
 				await release.Task;
 			} );
 		}
 		await locked.Task.Wait5s();
-		return new AsyncCallbackDisposable( async () =>
-		{
+		return new AsyncCallbackDisposable( async () => {
 			release.TrySetResult();
 			await holder.Wait5s();
 		} );
@@ -152,8 +145,16 @@ internal sealed class InMemorySettingsProvider : ISettingsProvider
 
 internal class FakeReadOnlyGateway : System.Reflection.DispatchProxy
 {
+	internal FakeReadClient? State { get; set; }
+
 	protected override object? Invoke( System.Reflection.MethodInfo? targetMethod, object?[]? args )
-		=> Task.FromResult( PdmResult<JsonElement>.Success( JsonSerializer.SerializeToElement( Array.Empty<object>() ) ) );
+	{
+		if( this.State?.GatewayHandler is { } handler
+			&& args is [ string model, string method, IReadOnlyList<object?> callArgs, .. ] ) {
+			return Task.FromResult( PdmResult<JsonElement>.Success( handler( model, method, callArgs ) ) );
+		}
+		return Task.FromResult( PdmResult<JsonElement>.Success( JsonSerializer.SerializeToElement( Array.Empty<object>() ) ) );
+	}
 }
 
 internal class WorkflowDispatchProxy : System.Reflection.DispatchProxy
@@ -166,7 +167,7 @@ internal class WorkflowDispatchProxy : System.Reflection.DispatchProxy
 	private static async Task<PdmResult<T>> RunTypedAsync<T>( FakeWorkflowService state, object? value, CancellationToken ct )
 	{
 		await state.WaitGateAsync( ct ).ConfigureAwait( false );
-		return PdmResult<T>.Success( (T)value! );
+		return PdmResult<T>.Success( ( T )value! );
 	}
 
 	protected override object? Invoke( System.Reflection.MethodInfo? targetMethod, object?[]? args )
@@ -230,7 +231,7 @@ internal sealed class FakeWorkflowService
 		WaitOnGate = waitOnGate;
 		OperationLock = operationLock ?? new PdmOperationLock();
 		IPdmWorkflowService proxy = System.Reflection.DispatchProxy.Create<IPdmWorkflowService, WorkflowDispatchProxy>();
-		( (WorkflowDispatchProxy)(object)proxy ).State = this;
+		( ( WorkflowDispatchProxy )( object )proxy ).State = this;
 		Service = proxy;
 	}
 
@@ -262,7 +263,7 @@ internal class ReadDispatchProxy : System.Reflection.DispatchProxy
 	private static async Task<PdmResult<T>> RunTypedAsync<T>( FakeReadClient state, object? value, CancellationToken ct )
 	{
 		await state.WaitGateAsync( ct ).ConfigureAwait( false );
-		return PdmResult<T>.Success( (T)value! );
+		return PdmResult<T>.Success( ( T )value! );
 	}
 
 	protected override object? Invoke( System.Reflection.MethodInfo? targetMethod, object?[]? args )
@@ -305,16 +306,21 @@ internal sealed class FakeReadClient
 	public bool WaitOnGate { get; }
 	public TaskCompletionSource Entered { get; } = TestKit.Tcs();
 	public TaskCompletionSource Gate { get; } = TestKit.Tcs();
-	public IOdooReadOnlyGateway ReadOnlyGateway { get; } = System.Reflection.DispatchProxy.Create<IOdooReadOnlyGateway, FakeReadOnlyGateway>();
+	public IOdooReadOnlyGateway ReadOnlyGateway { get; }
 	public Func<SearchEntriesQuery, SearchResultsDto>? SearchHandler { get; set; }
+	public Func<string, string, IReadOnlyList<object?>, JsonElement>? GatewayHandler { get; set; }
 	public IPdmReadClient Service { get; }
 
 	public FakeReadClient( bool waitOnGate = false )
 	{
-		WaitOnGate = waitOnGate;
+		this.WaitOnGate = waitOnGate;
+		IOdooReadOnlyGateway gateway = System.Reflection.DispatchProxy.Create<IOdooReadOnlyGateway, FakeReadOnlyGateway>();
+		( ( FakeReadOnlyGateway )( object )gateway ).State = this;
+		this.ReadOnlyGateway = gateway;
+
 		IPdmReadClient proxy = System.Reflection.DispatchProxy.Create<IPdmReadClient, ReadDispatchProxy>();
-		( (ReadDispatchProxy)(object)proxy ).State = this;
-		Service = proxy;
+		( ( ReadDispatchProxy )( object )proxy ).State = this;
+		this.Service = proxy;
 	}
 
 	internal async Task WaitGateAsync( CancellationToken ct )

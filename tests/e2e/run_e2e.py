@@ -11,6 +11,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -95,6 +96,9 @@ def _parse_tiers(tier_arg: str) -> set[int] | None:
 
 def _docker_lines(args: list[str]) -> list[str]:
     proc = subprocess.run(["docker", *args], text=True, capture_output=True, timeout=15.0, check=False)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"docker {' '.join(args)} failed (rc={proc.returncode}): {detail}")
     return [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
 
 
@@ -106,7 +110,12 @@ def _list_stray_e2e_docker(prefix: str = "e2e_") -> tuple[list[str], list[str]]:
 
 
 def _run_uds_protocol_self_check() -> None:
-    sock_path = Path(f"/tmp/e2e_bridge_sc_{os.getpid()}_{uuid4().hex[:6]}.sock")
+    if not hasattr(socket, "AF_UNIX"):
+        raise RuntimeError(
+            "AF_UNIX Unix Domain Sockets are unavailable on this platform; "
+            "the HackPDM client E2E harness requires Linux or WSL2 (see tests/e2e/README.md)."
+        )
+    sock_path = Path(tempfile.gettempdir()) / f"e2e_bridge_sc_{os.getpid()}_{uuid4().hex[:6]}.sock"
     if sock_path.exists():
         sock_path.unlink()
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

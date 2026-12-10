@@ -21,8 +21,7 @@ public class AutomationRegistryTests
 		Add( "test.throws", AutomationHints.None, ( _, _ ) => throw new InvalidOperationException( "boom" ) );
 		Add( "test.expected", AutomationHints.None,
 			( _, _ ) => throw new AutomationException( AutomationErrorCodes.NotFound, "nope" ) );
-		r.Register( "test.slow", "Slow", "Waits", null, AutomationHints.None, async ( _, _, token ) =>
-		{
+		r.Register( "test.slow", "Slow", "Waits", null, AutomationHints.None, async ( _, _, token ) => {
 			await Task.Delay( 10_000, token );
 			return "late";
 		} );
@@ -181,8 +180,12 @@ public class AutomationValueSerializerTests
 	{
 		JsonNode json = AutomationValueSerializer.ToNode( new
 		{
-			i = 5, l = long.MaxValue, d = 1.5, e = StatusMessage.ERROR,
-			t = new DateTime( 2026, 1, 2, 3, 4, 5, DateTimeKind.Utc ), n = (string?)null,
+			i = 5,
+			l = long.MaxValue,
+			d = 1.5,
+			e = StatusMessage.ERROR,
+			t = new DateTime( 2026, 1, 2, 3, 4, 5, DateTimeKind.Utc ),
+			n = (string?)null,
 		} )!;
 		Assert.Equal( 5, json[ "i" ]!.GetValue<long>() );
 		Assert.Equal( long.MaxValue, json[ "l" ]!.GetValue<long>() );
@@ -255,10 +258,8 @@ public class AutomationAwareDialogServiceTests
 		RecordingInnerDialog inner = new();
 		AutomationAwareDialogService svc = new( inner, new AutomationEventHub() );
 		List<CapturedDialog> seen = [];
-		using( AutomationAwareDialogService.BeginScope( AutomationDialogMode.AutoOk, seen ) )
-		{
-			await Task.Run( async () =>
-			{
+		using( AutomationAwareDialogService.BeginScope( AutomationDialogMode.AutoOk, seen ) ) {
+			await Task.Run( async () => {
 				DialogResult ok = await svc.ShowMessageAsync( "Completed!", "Status", MessageBoxButtons.OK );
 				Assert.Equal( DialogResult.OK, ok );
 			} );
@@ -304,23 +305,21 @@ public class AutomationBridgeTests
 			s => s.Integer( "a", "a", required: true ).Integer( "b", "b", required: true ),
 			AutomationHints.ReadOnly,
 			( a, _ ) => new { sum = a.RequiredInt( "a" ) + a.RequiredInt( "b" ) } );
-		registry.Register( "test.forever", "Forever", "Never ends", null, AutomationHints.None, async ( _, _, token ) =>
-		{
+		registry.Register( "test.forever", "Forever", "Never ends", null, AutomationHints.None, async ( _, _, token ) => {
 			await Task.Delay( Timeout.Infinite, token );
 			return 0;
 		} );
-		registry.Register( "test.emit", "Emit", "Raises an event", null, AutomationHints.None, ( _, ctx ) =>
-		{
+		registry.Register( "test.emit", "Emit", "Raises an event", null, AutomationHints.None, ( _, ctx ) => {
 			ctx.Emit( "test.event", new { hello = "world" } );
 			return true;
 		} );
-		return ( registry, AutomationPipeClient.CreateOptions( "test" ) );
+		return (registry, AutomationPipeClient.CreateOptions( "test" ));
 	}
 
 	[Fact]
 	public async Task Bridge_HandshakeListInvokeEventsAndCancel()
 	{
-		var (registry, _) = Setup();
+		(AutomationRegistry registry, _) = Setup();
 		await using BridgeSession session = await AutomationPipeClient.StartSessionAsync( registry, "test", "tests" );
 		AutomationPipeClient client = session.Client;
 		Assert.Equal( AutomationBridgeServer.ProtocolVersion, session.InitResponse[ "result" ]![ "protocolVersion" ]!.GetValue<string>() );
@@ -338,15 +337,12 @@ public class AutomationBridgeTests
 		await client.RequestAsync( "events.subscribe", new JsonObject { [ "kindPrefix" ] = "test." } );
 		await client.SendInvokeAsync( 900, "test.emit" );
 		bool sawEvent = false, sawResponse = false;
-		while( !( sawEvent && sawResponse ) )
-		{
+		while( !( sawEvent && sawResponse ) ) {
 			JsonObject message = await client.ReadAsync();
-			if( message[ "method" ]?.GetValue<string>() == "event" )
-			{
+			if( message[ "method" ]?.GetValue<string>() == "event" ) {
 				Assert.Equal( "test.event", message[ "params" ]![ "kind" ]!.GetValue<string>() );
 				sawEvent = true;
-			}
-			else if( message[ "id" ]?.GetValue<int>() == 900 )
+			} else if( message[ "id" ]?.GetValue<int>() == 900 )
 				sawResponse = true;
 		}
 
@@ -364,12 +360,21 @@ public class AutomationBridgeTests
 	[Fact]
 	public async Task Bridge_RejectsWrongTokenAndMissingHandshake()
 	{
-		var (registry, options) = Setup();
+		(AutomationRegistry registry, AutomationOptions options) = Setup();
 		await using AutomationBridgeServer server = new( registry, options );
 		server.Start();
 
-		await using( AutomationPipeClient wrong = await AutomationPipeClient.ConnectAsync( options.PipeName ) )
-			AutomationTestKit.AssertRpcError( await wrong.InitializeAsync( "not-the-token" ), -32001 );
+		foreach( string wrongToken in new[]
+		{
+			"",
+			"short",
+			"not-the-token",
+			options.Token + "extra",
+			new string( '0', options.Token.Length ),
+		} ) {
+			await using AutomationPipeClient wrong = await AutomationPipeClient.ConnectAsync( options.PipeName );
+			AutomationTestKit.AssertRpcError( await wrong.InitializeAsync( wrongToken ), -32001 );
+		}
 
 		await using AutomationPipeClient skip = await AutomationPipeClient.ConnectAsync( options.PipeName );
 		AutomationTestKit.AssertRpcError( await skip.RequestAsync( "commands.list" ), -32002 );
@@ -378,7 +383,7 @@ public class AutomationBridgeTests
 	[Fact]
 	public async Task Bridge_WritesAndRemovesDiscoveryFile()
 	{
-		var (registry, options) = Setup();
+		(AutomationRegistry registry, AutomationOptions options) = Setup();
 		using TempDir dataDir = new( "automation-test", create: false );
 		using IDisposable env = TestKit.WithEnvVar( HackPDM.Core.Configuration.AppDataPaths.DataDirVariable, dataDir.Path );
 

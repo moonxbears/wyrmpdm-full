@@ -4,6 +4,7 @@ using HackPDM.Adapters.Common;
 using HackPDM.Core.Application;
 using HackPDM.Core.Contracts;
 using HackPDM.Full.Graph;
+
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -50,24 +51,15 @@ public sealed class McpToolExecutor(
 
 		ThrottledMcpProgressBridge? progress = CreateProgressBridge( context, ct );
 
-		try
-		{
+		try {
 			return await DispatchAsync( descriptor, args, effectivePolicy, progress, ct ).ConfigureAwait( false );
-		}
-		catch( OperationCanceledException ) when( ct.IsCancellationRequested )
-		{
+		} catch( OperationCanceledException ) when( ct.IsCancellationRequested ) {
 			return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.Cancelled, "Operation cancelled by MCP client." ) );
-		}
-		catch( JsonException ex )
-		{
+		} catch( JsonException ex ) {
 			return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.InvalidInput, $"Invalid tool arguments: {ex.Message}" ) );
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.InternalError, ex.Message ) );
-		}
-		finally
-		{
+		} finally {
 			if( progress is not null )
 				await progress.FlushAsync().ConfigureAwait( false );
 		}
@@ -80,80 +72,64 @@ public sealed class McpToolExecutor(
 		IProgress<PdmProgressEvent>? progress,
 		CancellationToken ct )
 	{
-		switch( descriptor.Name )
-		{
-			case "pdm.probe_server":
-			{
+		switch( descriptor.Name ) {
+			case "pdm.probe_server": {
 				ProbeServerQuery query = DeserializeRequired<ProbeServerQuery>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.ProbeServerAsync( query, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.session_status":
-			{
+			case "pdm.session_status": {
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.GetSessionStatusAsync( ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.lookup_tables":
-			{
+			case "pdm.lookup_tables": {
 				LookupTablesQuery query = DeserializeOrDefault( args, new LookupTablesQuery() );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.GetLookupTablesAsync( query, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.directory_tree":
-			{
+			case "pdm.directory_tree": {
 				DirectoryTreeQuery query = DeserializeOrDefault( args, new DirectoryTreeQuery() );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.GetDirectoryTreeAsync( query, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.find_directories":
-			{
+			case "pdm.find_directories": {
 				FindDirectoriesQuery query = DeserializeOrDefault( args, new FindDirectoriesQuery() );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.FindDirectoriesAsync( query, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.list_entries":
-			{
+			case "pdm.list_entries": {
 				ListEntriesQuery query = DeserializeOrDefault( args, new ListEntriesQuery( null ) );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.ListDirectoryEntriesAsync( query, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.entry_details":
-			{
+			case "pdm.entry_details": {
 				EntryDetailQuery query = DeserializeRequired<EntryDetailQuery>( args );
 				PdmResult<EntryDetailsBundleDto> bundle = await LoadSingleEntryDetailsAsync( query, ct ).ConfigureAwait( false );
 				return McpErrorMapper.ToResultToolResult( bundle );
 			}
-			case "pdm.search_entries":
-			{
+			case "pdm.search_entries": {
 				SearchEntriesQuery query = DeserializeOrDefault( args, new SearchEntriesQuery() );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.SearchEntriesAsync( query, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.get_preview":
-			{
+			case "pdm.get_preview": {
 				PreviewImageQuery query = DeserializeOrDefault( args, new PreviewImageQuery() );
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.GetPreviewImageAsync( query, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.get_resumable_download":
-			{
+			case "pdm.get_resumable_download": {
 				return McpErrorMapper.ToResultToolResult( await _host.Reads.GetResumableDownloadAsync( ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.dependency_graph":
-			{
+			case "pdm.dependency_graph": {
 				(int[] entryIds, GraphDirection direction) = ParseDependencyGraphArgs( args );
 				if( entryIds.Length == 0 )
 					return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.InvalidInput, "Parameter 'entryIds' must contain at least one entry ID." ) );
 				return McpErrorMapper.ToResultToolResult( await _host.Graph.LoadAsync( entryIds, direction, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.sign_in":
-			{
+			case "pdm.sign_in": {
 				SignInCommand cmd = DeserializeOrDefault( args, new SignInCommand() );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.SignInAsync( cmd, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.sign_out":
-			{
+			case "pdm.sign_out": {
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.SignOutAsync( ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_get_latest":
-			{
+			case "pdm.plan_get_latest": {
 				PlanGetLatestRequest req = DeserializeOrDefault( args, new PlanGetLatestRequest() );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanGetLatestAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_get_latest":
-			{
+			case "pdm.execute_get_latest": {
 				ExecuteGetLatestCommand cmd = DeserializeOrDefault( args, new ExecuteGetLatestCommand() );
 				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
 					return McpErrorMapper.ToErrorToolResult( guard.Error );
@@ -161,25 +137,21 @@ public sealed class McpToolExecutor(
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteGetLatestAsync( cmd, progress, null, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_checkout":
-			{
+			case "pdm.plan_checkout": {
 				PlanCheckoutRequest req = DeserializeOrDefault( args, new PlanCheckoutRequest() );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanCheckoutAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_checkout":
-			{
+			case "pdm.execute_checkout": {
 				ExecuteCheckoutCommand cmd = DeserializeOrDefault( args, new ExecuteCheckoutCommand() );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteCheckoutAsync( cmd, progress, null, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_uncheckout":
-			{
+			case "pdm.plan_uncheckout": {
 				PlanUnCheckoutRequest req = DeserializeRequired<PlanUnCheckoutRequest>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanUnCheckoutAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_uncheckout":
-			{
+			case "pdm.execute_uncheckout": {
 				ExecuteUnCheckoutCommand cmd = DeserializeRequired<ExecuteUnCheckoutCommand>( args );
 				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
 					return McpErrorMapper.ToErrorToolResult( guard.Error );
@@ -187,25 +159,21 @@ public sealed class McpToolExecutor(
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteUnCheckoutAsync( cmd, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_commit":
-			{
+			case "pdm.plan_commit": {
 				PlanCommitRequest req = DeserializeOrDefault( args, new PlanCommitRequest() );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanCommitAsync( req, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_commit":
-			{
+			case "pdm.execute_commit": {
 				ExecuteCommitCommand cmd = DeserializeOrDefault( args, new ExecuteCommitCommand() );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteCommitAsync( cmd, progress, null, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_logical_delete":
-			{
+			case "pdm.plan_logical_delete": {
 				PlanLogicalDeleteRequest req = DeserializeRequired<PlanLogicalDeleteRequest>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanLogicalDeleteAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_logical_delete":
-			{
+			case "pdm.execute_logical_delete": {
 				ExecuteLogicalDeleteCommand cmd = DeserializeRequired<ExecuteLogicalDeleteCommand>( args );
 				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
 					return McpErrorMapper.ToErrorToolResult( guard.Error );
@@ -213,25 +181,21 @@ public sealed class McpToolExecutor(
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteLogicalDeleteAsync( cmd, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_restore_deleted":
-			{
+			case "pdm.plan_restore_deleted": {
 				PlanRestoreRequest req = DeserializeOrDefault( args, new PlanRestoreRequest() );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanRestoreDeletedAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_restore_deleted":
-			{
+			case "pdm.execute_restore_deleted": {
 				ExecuteRestoreCommand cmd = DeserializeOrDefault( args, new ExecuteRestoreCommand() );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteRestoreDeletedAsync( cmd, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_permanent_delete":
-			{
+			case "pdm.plan_permanent_delete": {
 				PlanPermanentDeleteRequest req = DeserializeRequired<PlanPermanentDeleteRequest>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanPermanentDeleteAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_permanent_delete":
-			{
+			case "pdm.execute_permanent_delete": {
 				ExecutePermanentDeleteCommand cmd = DeserializeRequired<ExecutePermanentDeleteCommand>( args );
 				if( !cmd.ConfirmPermanentDeletion )
 					return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.ValidationFailed, "confirmPermanentDeletion must be true." ) );
@@ -239,13 +203,11 @@ public sealed class McpToolExecutor(
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecutePermanentDeleteAsync( cmd, progress, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_version_download":
-			{
+			case "pdm.plan_version_download": {
 				PlanVersionDownloadRequest req = DeserializeRequired<PlanVersionDownloadRequest>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanVersionDownloadAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_download_versions":
-			{
+			case "pdm.execute_download_versions": {
 				ExecuteDownloadVersionsCommand cmd = DeserializeRequired<ExecuteDownloadVersionsCommand>( args );
 				if( PdmPolicyCommandGuard.Validate( effectivePolicy, cmd ) is { IsSuccess: false } guard )
 					return McpErrorMapper.ToErrorToolResult( guard.Error );
@@ -253,25 +215,28 @@ public sealed class McpToolExecutor(
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteDownloadVersionsAsync( cmd, progress, null, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.upload_preview":
-			{
+			case "pdm.execute_resume_download": {
+				return McpErrorMapper.ToResultToolResult( await this._host.Workflow.ExecuteResumeDownloadAsync( progress, null, ct ).ConfigureAwait( false ) );
+			}
+			case "pdm.clear_resumable_download": {
+				return McpErrorMapper.ToResultToolResult( await this._host.Workflow.ClearResumableDownloadAsync( ct ).ConfigureAwait( false ) );
+			}
+			case "pdm.upload_preview": {
 				UploadPreviewImageCommand cmd = DeserializeRequired<UploadPreviewImageCommand>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.UploadPreviewImageAsync( cmd, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.plan_local_delete":
-			{
+			case "pdm.plan_local_delete": {
 				PlanLocalDeleteRequest req = DeserializeRequired<PlanLocalDeleteRequest>( args );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.PlanLocalDeleteAsync( req, ct ).ConfigureAwait( false ) );
 			}
-			case "pdm.execute_local_delete":
-			{
+			case "pdm.execute_local_delete": {
 				ExecuteLocalDeleteCommand cmd = DeserializeRequired<ExecuteLocalDeleteCommand>( args );
 				if( CheckPlanDigestPolicy( descriptor, effectivePolicy, cmd.ExpectedPlanDigest ) is { } digestErr )
 					return McpErrorMapper.ToErrorToolResult( digestErr );
 				return McpErrorMapper.ToResultToolResult( await _host.Workflow.ExecuteLocalDeleteAsync( cmd, ct ).ConfigureAwait( false ) );
 			}
 			default:
-				return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.NotFound, $"Operation '{descriptor.Name}' is not supported by the MCP dispatcher." ) );
+			return McpErrorMapper.ToErrorToolResult( new PdmError( PdmErrorCode.NotFound, $"Operation '{descriptor.Name}' is not supported by the MCP dispatcher." ) );
 		}
 	}
 
@@ -308,8 +273,7 @@ public sealed class McpToolExecutor(
 	{
 		if( effectivePolicy.RequirePlanConfirmationToken
 			&& descriptor.Capabilities.HasFlag( PdmOperationCapabilities.RequiresPlanDigest )
-			&& string.IsNullOrWhiteSpace( expectedPlanDigest ) )
-		{
+			&& string.IsNullOrWhiteSpace( expectedPlanDigest ) ) {
 			return new PdmError(
 				PdmErrorCode.PreconditionFailed,
 				$"Operation '{descriptor.Name}' requires 'expectedPlanDigest' from the corresponding plan tool under the active policy." );
@@ -321,8 +285,7 @@ public sealed class McpToolExecutor(
 		OperationDescriptor descriptor,
 		IDictionary<string, JsonElement>? args )
 	{
-		foreach( OperationParameterDescriptor param in descriptor.Parameters )
-		{
+		foreach( OperationParameterDescriptor param in descriptor.Parameters ) {
 			JsonElement val = default;
 			bool hasValue = args is not null && TryGetArgumentCaseInsensitive( args, param.Name, out val ) && val.ValueKind != JsonValueKind.Null && val.ValueKind != JsonValueKind.Undefined;
 			if( param.Required && !hasValue )
@@ -331,16 +294,14 @@ public sealed class McpToolExecutor(
 			if( !hasValue )
 				continue;
 
-			if( ( param.Minimum.HasValue || param.Maximum.HasValue ) && val.ValueKind == JsonValueKind.Number && val.TryGetInt64( out long num ) )
-			{
+			if( ( param.Minimum.HasValue || param.Maximum.HasValue ) && val.ValueKind == JsonValueKind.Number && val.TryGetInt64( out long num ) ) {
 				if( param.Minimum is int min && num < min )
 					return new PdmError( PdmErrorCode.InvalidInput, $"Parameter '{param.Name}' must be >= {min}." );
 				if( param.Maximum is int max && num > max )
 					return new PdmError( PdmErrorCode.InvalidInput, $"Parameter '{param.Name}' must be <= {max}." );
 			}
 
-			if( param.AllowedValues is { Count: > 0 } allowed && val.ValueKind == JsonValueKind.String )
-			{
+			if( param.AllowedValues is { Count: > 0 } allowed && val.ValueKind == JsonValueKind.String ) {
 				string? str = val.GetString();
 				if( str is null || !allowed.Any( a => string.Equals( a, str, StringComparison.OrdinalIgnoreCase ) ) )
 					return new PdmError( PdmErrorCode.InvalidInput, $"Parameter '{param.Name}' must be one of: {string.Join( ", ", allowed )}." );
@@ -354,13 +315,10 @@ public sealed class McpToolExecutor(
 		int[] entryIds = [];
 		GraphDirection direction = GraphDirection.Both;
 
-		if( args is not null )
-		{
-			if( TryGetArgumentCaseInsensitive( args, "entryIds", out JsonElement idsEl ) && idsEl.ValueKind == JsonValueKind.Array )
-			{
+		if( args is not null ) {
+			if( TryGetArgumentCaseInsensitive( args, "entryIds", out JsonElement idsEl ) && idsEl.ValueKind == JsonValueKind.Array ) {
 				List<int> ids = [];
-				foreach( JsonElement el in idsEl.EnumerateArray() )
-				{
+				foreach( JsonElement el in idsEl.EnumerateArray() ) {
 					if( el.ValueKind == JsonValueKind.Number && el.TryGetInt32( out int id ) )
 						ids.Add( id );
 				}
@@ -369,8 +327,7 @@ public sealed class McpToolExecutor(
 
 			if( TryGetArgumentCaseInsensitive( args, "direction", out JsonElement dirEl )
 				&& dirEl.ValueKind == JsonValueKind.String
-				&& Enum.TryParse( dirEl.GetString(), ignoreCase: true, out GraphDirection parsed ) )
-			{
+				&& Enum.TryParse( dirEl.GetString(), ignoreCase: true, out GraphDirection parsed ) ) {
 				direction = parsed;
 			}
 		}
@@ -386,10 +343,8 @@ public sealed class McpToolExecutor(
 		if( args.TryGetValue( name, out value ) )
 			return true;
 
-		foreach( KeyValuePair<string, JsonElement> kv in args )
-		{
-			if( string.Equals( kv.Key, name, StringComparison.OrdinalIgnoreCase ) )
-			{
+		foreach( KeyValuePair<string, JsonElement> kv in args ) {
+			if( string.Equals( kv.Key, name, StringComparison.OrdinalIgnoreCase ) ) {
 				value = kv.Value;
 				return true;
 			}
@@ -431,8 +386,7 @@ public sealed class McpToolExecutor(
 			if( ct.IsCancellationRequested )
 				return;
 
-			if( ev.Kind == PdmProgressKind.TransferBytes )
-			{
+			if( ev.Kind == PdmProgressKind.TransferBytes ) {
 				long now = Environment.TickCount64;
 				long prev = Volatile.Read( ref _lastTransferTickMs );
 				if( now - prev < 100 )
@@ -455,8 +409,7 @@ public sealed class McpToolExecutor(
 		public Task FlushAsync()
 		{
 			Task[] snapshot;
-			lock( _gate )
-			{
+			lock( _gate ) {
 				if( _pending.Count == 0 )
 					return Task.CompletedTask;
 				snapshot = [ .. _pending ];
@@ -467,12 +420,9 @@ public sealed class McpToolExecutor(
 
 		private async Task SendSafeAsync( ProgressNotificationValue value )
 		{
-			try
-			{
+			try {
 				await server.NotifyProgressAsync( token, value, cancellationToken: ct ).ConfigureAwait( false );
-			}
-			catch( Exception )
-			{
+			} catch( Exception ) {
 				// Progress notifications are best-effort; observe cancellation/disconnect faults cleanly.
 			}
 		}

@@ -11,10 +11,9 @@ public static class ThemeRules
 		if( overrides is null || overrides.Count == 0 )
 			return palette.Scheme;
 		Dictionary<string, uint> scheme = new( palette.Scheme, StringComparer.Ordinal );
-		foreach( (string role, string hex) in overrides )
-		{
+		foreach( (string role, string hex) in overrides ) {
 			if( MaterialRoles.IsRole( role ) && ArgbColor.TryParse( hex, out ArgbColor c ) )
-				scheme[ role ] = (uint)c.A << 24 | (uint)c.R << 16 | (uint)c.G << 8 | c.B;
+				scheme[ role ] = ( uint )c.A << 24 | ( uint )c.R << 16 | ( uint )c.G << 8 | c.B;
 		}
 		return scheme;
 	}
@@ -28,8 +27,7 @@ public static class ThemeRules
 		return highContrastText ? ThemePresets.HighContrastText( scheme, palette.IsDark ) : scheme;
 	}
 
-	public static ThemeSettings CloneSettings( ThemeSettings source ) => new()
-	{
+	public static ThemeSettings CloneSettings( ThemeSettings source ) => new() {
 		Mode = source.Mode,
 		Palette = source.Palette,
 		Form = source.Form,
@@ -54,12 +52,10 @@ public static class ThemeRules
 	public static int DropUnknownOverrides( ThemeSettings settings )
 	{
 		int dropped = 0;
-		foreach( Dictionary<string, string>? overrides in new[] { settings.Light, settings.Dark } )
-		{
+		foreach( Dictionary<string, string>? overrides in new[] { settings.Light, settings.Dark } ) {
 			if( overrides is not { Count: > 0 } )
 				continue;
-			foreach( string key in overrides.Keys.Where( static k => !MaterialRoles.IsRole( k ) ).ToList() )
-			{
+			foreach( string key in overrides.Keys.Where( static k => !MaterialRoles.IsRole( k ) ).ToList() ) {
 				overrides.Remove( key );
 				dropped++;
 			}
@@ -67,10 +63,10 @@ public static class ThemeRules
 		return dropped;
 	}
 
-	public static bool ResolveStartupDark( PaletteName startupPalette ) => ThemePresets.Palette( startupPalette ).IsDark;
-
 	public static bool ResolveStartupDark( ThemeSettings savedTheme, bool systemIsDark )
-		=> ThemePresets.Palette( savedTheme.ResolvePalette( systemIsDark ) ).IsDark;
+	{
+		return ThemePresets.Palette( savedTheme.ResolvePalette( systemIsDark ) ).IsDark;
+	}
 
 	public static bool NeedsRestart( PaletteName palette, bool startupDark )
 		=> ThemePresets.Palette( palette ).IsDark != startupDark;

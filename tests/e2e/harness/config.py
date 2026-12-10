@@ -10,12 +10,23 @@ from typing import Any, Mapping
 from urllib.parse import urlparse
 
 
-FORBIDDEN_CONTAINER_SUBSTRINGS = ("hackpdm-dev", "hackpdm-smoke", "hub-postgres", "algotrader")
+FORBIDDEN_CONTAINER_SUBSTRINGS = ("hackpdm-dev", "hackpdm-smoke")
 FORBIDDEN_MANAGED_PORTS = frozenset({8069, 5432})
 DEFAULT_ODOO_PORT = 28069
 DEFAULT_ODOO_URL = f"http://127.0.0.1:{DEFAULT_ODOO_PORT}"
 
 _PLACEHOLDER_DIGEST = "@sha256:" + ("0" * 64)
+
+
+def forbidden_container_substrings(environ: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """Return built-in forbidden container substrings plus any HACKPDM_E2E_FORBIDDEN_CONTAINERS overrides."""
+    env = os.environ if environ is None else environ
+    extras = [
+        token.strip().lower()
+        for token in (env.get("HACKPDM_E2E_FORBIDDEN_CONTAINERS") or "").split(",")
+        if token.strip()
+    ]
+    return tuple(dict.fromkeys((*FORBIDDEN_CONTAINER_SUBSTRINGS, *extras)))
 
 _ENV_STR_DEFAULTS = (
     ("db_name", "HACKPDM_E2E_DB", "e2e_hackpdm"),
@@ -43,9 +54,15 @@ def resolve_default_odoo_image(repo_root: Path, environ: Mapping[str, str] | Non
             if key.strip() == "ODOO_IMAGE_REF" and val.strip():
                 ref = val.strip().strip("'\"")
                 if ref.endswith(_PLACEHOLDER_DIGEST):
-                    return f"{ref[:-len(_PLACEHOLDER_DIGEST)]}-ci"
+                    raise ValueError(
+                        f"ODOO_IMAGE_REF in {env_file} uses an unpinned all-zero placeholder digest ({ref!r}). "
+                        "Pin .github/odoo-image.env to a real immutable wyrmpdm-odoo CI digest or set "
+                        "HACKPDM_E2E_ODOO_IMAGE for local development."
+                    )
                 return ref
     return "hackpdm-odoo:16.0-local"
+
+
 _ENV_BOOL_FIELDS = (
     ("headless_ok", "HACKPDM_E2E_HEADLESS_OK"),
     ("skip_client_build", "HACKPDM_E2E_SKIP_CLIENT_BUILD"),
@@ -98,6 +115,7 @@ class E2EConfig:
     external_odoo: bool = False
     build_odoo_image: bool = False
     prefer_xvfb: bool = False
+    forbidden_containers: tuple[str, ...] = field(default_factory=forbidden_container_substrings)
 
     def __post_init__(self) -> None:
         self.repo_root = Path(self.repo_root).resolve()
@@ -134,7 +152,15 @@ class E2EConfig:
                 f"Unsafe container_prefix {prefix!r}: must start with 'e2e_' to isolate from dev/smoke containers."
             )
         lowered = prefix.lower()
-        for bad in FORBIDDEN_CONTAINER_SUBSTRINGS:
+        forbidden = tuple(
+            dict.fromkeys(
+                (
+                    *FORBIDDEN_CONTAINER_SUBSTRINGS,
+                    *(s.strip().lower() for s in self.forbidden_containers if s and s.strip()),
+                )
+            )
+        )
+        for bad in forbidden:
             if bad in lowered:
                 raise ValueError(f"Unsafe container_prefix {prefix!r}: forbidden substring {bad!r}.")
 
@@ -165,18 +191,27 @@ class E2EConfig:
         environ = os.environ if env is None else env
         odoo_port = int(environ.get("HACKPDM_E2E_ODOO_PORT", str(DEFAULT_ODOO_PORT)))
         env_odoo_url = environ.get("HACKPDM_E2E_ODOO_URL")
+        arg_url = getattr(args, "odoo_url", None) if args is not None else None
+        external_odoo = bool(env_odoo_url or arg_url)
 
         repo_root = Path(environ.get("HACKPDM_E2E_REPO_ROOT") or detect_repo_root()).resolve()
+        if external_odoo:
+            explicit_image = environ.get("HACKPDM_E2E_ODOO_IMAGE") or environ.get("HACKPDM_ODOO_IMAGE")
+            odoo_image = explicit_image.strip() if explicit_image and explicit_image.strip() else "hackpdm-odoo:16.0-local"
+        else:
+            odoo_image = resolve_default_odoo_image(repo_root, environ)
+
         cfg: dict[str, Any] = {
             "repo_root": repo_root,
             "odoo_port": odoo_port,
-            "external_odoo": bool(env_odoo_url),
+            "external_odoo": external_odoo,
             "odoo_url": env_odoo_url or f"http://127.0.0.1:{odoo_port}",
             "artifacts_dir": _optional_path(environ.get("HACKPDM_E2E_ARTIFACTS_DIR")),
             "client_bin": _optional_path(environ.get("HACKPDM_E2E_CLIENT_BIN")),
             "client_csproj": _optional_path(environ.get("HACKPDM_E2E_CLIENT_CSPROJ")),
             "display": environ.get("DISPLAY"),
-            "odoo_image": resolve_default_odoo_image(repo_root, environ),
+            "odoo_image": odoo_image,
+            "forbidden_containers": forbidden_container_substrings(environ),
             **{attr: environ.get(env_key, default) for attr, env_key, default in _ENV_STR_DEFAULTS},
             **{attr: _parse_bool(environ.get(env_key), False) for attr, env_key in _ENV_BOOL_FIELDS},
         }

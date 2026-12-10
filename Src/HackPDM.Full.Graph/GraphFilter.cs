@@ -77,8 +77,7 @@ public static class GraphFilter
 			return graph;
 
 		HashSet<int> keep = [];
-		foreach( (Dictionary<int, List<int>> outward, bool _) in Sides( graph, direction, byId ) )
-		{
+		foreach( (Dictionary<int, List<int>> outward, bool _) in Sides( graph, direction, byId ) ) {
 			HashSet<int> fromRoots = Reach( graph.Roots.Where( byId.ContainsKey ), outward );
 			Dictionary<int, List<int>> inward = Reverse( outward );
 			HashSet<int> toTargets = Reach( present, inward );
@@ -109,9 +108,8 @@ public static class GraphFilter
 		HashSet<int> keep,
 		HashSet<GraphEdge> allowed )
 	{
-		var (depth, treeChildren, order) = BuildSpanningTree( roots, outward, forward, limits, byId, allowed );
-		if( limits.MaxBranchDepth <= 0 )
-		{
+		(Dictionary<int, int> depth, Dictionary<int, List<int>> treeChildren, List<int> order) = BuildSpanningTree( roots, outward, forward, limits, byId, allowed );
+		if( limits.MaxBranchDepth <= 0 ) {
 			keep.UnionWith( order );
 			return;
 		}
@@ -130,23 +128,19 @@ public static class GraphFilter
 		Dictionary<int, List<int>> treeChildren = [];
 		List<int> order = [];
 		Queue<int> queue = new();
-		foreach( int root in roots )
-		{
-			if( byId.ContainsKey( root ) && depth.TryAdd( root, 0 ) )
-			{
+		foreach( int root in roots ) {
+			if( byId.ContainsKey( root ) && depth.TryAdd( root, 0 ) ) {
 				queue.Enqueue( root );
 				order.Add( root );
 			}
 		}
 
-		while( queue.TryDequeue( out int id ) )
-		{
+		while( queue.TryDequeue( out int id ) ) {
 			int d = depth[ id ];
 			if( ( limits.MaxDepth > 0 && d >= limits.MaxDepth ) || !outward.TryGetValue( id, out List<int>? next ) )
 				continue;
 			int take = limits.MaxBreadth > 0 ? Math.Min( limits.MaxBreadth, next.Count ) : next.Count;
-			for( int i = 0; i < take; i++ )
-			{
+			for( int i = 0; i < take; i++ ) {
 				int n = next[ i ];
 				allowed.Add( forward ? new GraphEdge( id, n ) : new GraphEdge( n, id ) );
 				if( !depth.TryAdd( n, d + 1 ) )
@@ -156,7 +150,7 @@ public static class GraphFilter
 				order.Add( n );
 			}
 		}
-		return ( depth, treeChildren, order );
+		return (depth, treeChildren, order);
 	}
 
 	private static void PruneSideBranches(
@@ -169,12 +163,10 @@ public static class GraphFilter
 	{
 		// height of each spanning-tree subtree (longest chain below it), leaves first
 		Dictionary<int, int> height = new( order.Count );
-		for( int i = order.Count - 1; i >= 0; i-- )
-		{
+		for( int i = order.Count - 1; i >= 0; i-- ) {
 			int id = order[ i ];
 			int h = 0;
-			if( treeChildren.TryGetValue( id, out List<int>? kids ) )
-			{
+			if( treeChildren.TryGetValue( id, out List<int>? kids ) ) {
 				foreach( int k in kids )
 					h = Math.Max( h, height[ k ] + 1 );
 			}
@@ -184,29 +176,25 @@ public static class GraphFilter
 		// the trunk follows the tallest child from each root (ties: first by name); everything else is a
 		// branch, kept while it is no more than maxBranchDepth steps off the trunk
 		Stack<(int Id, int OffTrunk)> stack = new();
-		foreach( int root in roots )
-		{
+		foreach( int root in roots ) {
 			if( depth.TryGetValue( root, out int d ) && d == 0 )
-				stack.Push( ( root, 0 ) );
+				stack.Push( (root, 0) );
 		}
-		while( stack.TryPop( out var item ) )
-		{
+		while( stack.TryPop( out (int Id, int OffTrunk) item ) ) {
 			(int id, int off) = item;
 			if( ( !keep.Add( id ) && off > 0 ) || !treeChildren.TryGetValue( id, out List<int>? kids ) || kids.Count == 0 )
 				continue;
 			int trunkChild = off == 0 ? kids.MaxBy( k => height[ k ] ) : -1;
-			foreach( int k in kids )
-			{
+			foreach( int k in kids ) {
 				int kOff = k == trunkChild ? 0 : off + 1;
 				if( kOff <= maxBranchDepth )
-					stack.Push( ( k, kOff ) );
+					stack.Push( (k, kOff) );
 			}
 		}
 	}
 
 	private static DependencyGraph FilterGraph( DependencyGraph graph, HashSet<int> keep, HashSet<GraphEdge>? allowedEdges = null )
-		=> graph with
-		{
+		=> graph with {
 			Nodes = [ .. graph.Nodes.Where( n => keep.Contains( n.Id ) ) ],
 			Edges =
 			[
@@ -247,16 +235,14 @@ public static class GraphFilter
 	private static Dictionary<int, List<int>> Adjacency( DependencyGraph graph, Dictionary<int, GraphNode> byId, bool forward )
 	{
 		Dictionary<int, List<int>> adj = [];
-		for( int i = 0; i < graph.Edges.Count; i++ )
-		{
+		for( int i = 0; i < graph.Edges.Count; i++ ) {
 			GraphEdge e = graph.Edges[ i ];
 			if( e.Parent == e.Child || !byId.ContainsKey( e.Parent ) || !byId.ContainsKey( e.Child ) )
 				continue;
 			AddAdj( adj, forward ? e.Parent : e.Child, forward ? e.Child : e.Parent, dedup: true );
 		}
 		foreach( List<int> list in adj.Values )
-			list.Sort( ( a, b ) =>
-			{
+			list.Sort( ( a, b ) => {
 				int byName = StringComparer.OrdinalIgnoreCase.Compare( byId[ a ].Name, byId[ b ].Name );
 				return byName != 0 ? byName : a.CompareTo( b );
 			} );
@@ -266,8 +252,7 @@ public static class GraphFilter
 	private static Dictionary<int, List<int>> Reverse( Dictionary<int, List<int>> adj )
 	{
 		Dictionary<int, List<int>> rev = [];
-		foreach( (int from, List<int> tos) in adj )
-		{
+		foreach( (int from, List<int> tos) in adj ) {
 			foreach( int to in tos )
 				AddAdj( rev, to, from );
 		}
@@ -281,8 +266,7 @@ public static class GraphFilter
 		foreach( int s in starts )
 			if( seen.Add( s ) )
 				stack.Push( s );
-		while( stack.Count > 0 )
-		{
+		while( stack.Count > 0 ) {
 			int id = stack.Pop();
 			if( !adj.TryGetValue( id, out List<int>? next ) )
 				continue;

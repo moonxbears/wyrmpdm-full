@@ -5,6 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
 using HackPDM.Controls;
 using HackPDM.Core.Application;
 using HackPDM.Core.Configuration;
@@ -20,9 +23,6 @@ using HackPDM.Infrastructure;
 using HackPDM.Presentation.Contracts;
 using HackPDM.Presentation.State;
 using HackPDM.UI.Kernel.Hosting;
-
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
@@ -114,8 +114,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		DetailStore = new EntryDetailStore( details );
 
 		GraphWorkspaceLayoutSettings layout = _configStore.GlobalData.WorkspaceLayout.GetGraphLayout();
-		UiGuards.RunSuppressed( ref _suppressLimitReload, () =>
-		{
+		UiGuards.RunSuppressed( ref _suppressLimitReload, () => {
 			MaxDepth = GraphViewRules.ToLimit( layout.GraphMaxDepth, GraphViewRules.ServerMaxDepth );
 			MaxBreadth = GraphViewRules.ToLimit( layout.GraphMaxBreadth, GraphViewRules.MaxBreadthLimit );
 			MaxBranchDepth = GraphViewRules.ToLimit( layout.GraphMaxBranchDepth, GraphViewRules.MaxBranchDepthLimit );
@@ -221,8 +220,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	public bool IsBusy => IsEntriesLoading || IsGraphLoading;
 	public bool IsNoPreviewVisible => PreviewImage is null;
 
-	public GraphLimits Limits => new()
-	{
+	public GraphLimits Limits => new() {
 		MaxDepth = GraphViewRules.ToLimit( MaxDepth, GraphViewRules.ServerMaxDepth ),
 		MaxBreadth = GraphViewRules.ToLimit( MaxBreadth, GraphViewRules.MaxBreadthLimit ),
 		MaxBranchDepth = GraphViewRules.ToLimit( MaxBranchDepth, GraphViewRules.MaxBranchDepthLimit ),
@@ -230,20 +228,17 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 
 	public string LimitsSummary => GraphViewRules.FormatLimitsSummary( Limits );
 
-	public bool IsChildrenDirection
-	{
+	public bool IsChildrenDirection {
 		get => Direction == GraphDirection.Children;
 		set => SetDirectionIf( value, GraphDirection.Children );
 	}
 
-	public bool IsParentsDirection
-	{
+	public bool IsParentsDirection {
 		get => Direction == GraphDirection.Parents;
 		set => SetDirectionIf( value, GraphDirection.Parents );
 	}
 
-	public bool IsBothDirection
-	{
+	public bool IsBothDirection {
 		get => Direction == GraphDirection.Both;
 		set => SetDirectionIf( value, GraphDirection.Both );
 	}
@@ -274,8 +269,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		LimitFeedbackText = "Limits cleared (0 = no local limit; server max depth 50, max 2,000 files).";
 		if( alreadyZero )
 			return;
-		UiGuards.RunSuppressed( ref _suppressLimitReload, () =>
-		{
+		UiGuards.RunSuppressed( ref _suppressLimitReload, () => {
 			MaxDepth = 0;
 			MaxBreadth = 0;
 			MaxBranchDepth = 0;
@@ -308,14 +302,11 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	{
 		if( IsDisposed || _detailNode is not { } node )
 			return;
-		try
-		{
+		try {
 			string[] parts = node.Path.Split( PathSeparators, StringSplitOptions.RemoveEmptyEntries );
 			if( parts.Length >= 2 )
 				await HackAppHost.LocateInFileManagerAsync( parts[ 1..^1 ], node.Name );
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( LogCategory, $"Locating '{node.Name}' in file manager failed: {ex.Message}", ex );
 		}
 	}
@@ -331,8 +322,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 
 	// ------------------------------------------------------------------ state & configuration
 
-	public void SetCurrentTheme( GraphTheme theme ) => _currentTheme = theme;
-	public void SetCurrentForm( GraphForm form ) => _currentTheme = _currentTheme with { Form = form };
+	public void SetCurrentTheme( GraphTheme theme ) => this._currentTheme = theme;
 
 	public long BeginThemeUpdate( GraphTheme next )
 	{
@@ -412,15 +402,13 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	public Task<DirectoryNode?> LoadDirectoryTreeAsync()
 		=> RunOpAsync<DirectoryNode?>(
 			OpSlot.Tree,
-			async ( token, _ ) =>
-			{
+			async ( token, _ ) => {
 				IsTreeLoading = true;
 				DirectoryNode? root = _state?.Tree
 					?? await Task.Run( () => _directoryTree.LoadAsync( progress: null, token ), token );
 				if( !IsActive( token ) )
 					return null;
-				if( root is null )
-				{
+				if( root is null ) {
 					StatusText = "The folder tree could not be read from the server.";
 					return null;
 				}
@@ -439,8 +427,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 
 		Entries.ClearIfNonEmpty();
 		EntryCountText = string.Empty;
-		if( directoryId is not int id || id == 0 )
-		{
+		if( directoryId is not int id || id == 0 ) {
 			CancelOp( OpSlot.Entries );
 			IsEntriesLoading = false;
 			EntryCountText = "This folder is not on the server.";
@@ -449,8 +436,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 
 		return RunOpAsync(
 			OpSlot.Entries,
-			async ( token, _ ) =>
-			{
+			async ( token, _ ) => {
 				IsEntriesLoading = true;
 				if( debounce && !await CtsHelper.DelayAsync( EntriesDebounceMs, token ) )
 					return;
@@ -465,8 +451,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 							ct: token ).ConfigureAwait( false ) );
 				if( rowsResult is not { } rows || !IsActive( token ) )
 					return;
-				if( !rows.IsSuccess )
-				{
+				if( !rows.IsSuccess ) {
 					EntryCountText = $"The files could not be read: {rows.Error?.Message ?? "unknown error"}";
 					return;
 				}
@@ -499,8 +484,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		if( IsDisposed )
 			return Task.CompletedTask;
 		IReadOnlyList<int> roots = _roots;
-		if( roots.Count == 0 )
-		{
+		if( roots.Count == 0 ) {
 			CancelOp( OpSlot.Graph );
 			GraphErrorText = null;
 			IsGraphLoading = false;
@@ -514,8 +498,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		GraphDirection direction = Direction;
 		return RunOpAsync(
 			OpSlot.Graph,
-			async ( token, _ ) =>
-			{
+			async ( token, _ ) => {
 				if( debounce && !await CtsHelper.DelayAsync( GraphDebounceMs, token ) )
 					return;
 				if( !IsActive( token ) )
@@ -528,15 +511,14 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 				PdmResult<DependencyGraph> graphResult = await _graphService.LoadAsync( roots, direction, token );
 				if( !IsActive( token ) )
 					return;
-				if( !graphResult.IsSuccess )
-				{
+				if( !graphResult.IsSuccess ) {
 					ShowGraphError( $"The dependencies could not be read: {graphResult.Error?.Message ?? "unknown error"}" );
 					return;
 				}
 
 				DependencyGraph loaded = graphResult.Value!;
-				var arranged = await FilterAndArrangeAsync(
-					loaded, direction, Limits, _pathTargets, reindex: true, () => IsActive( token ), token );
+				(FilteredGraph Filtered, GraphLayoutResult Arranged, GraphTheme Theme, GraphIndex? Indexed)? arranged = await this.FilterAndArrangeAsync(
+					loaded, direction, this.Limits, this._pathTargets, reindex: true, () => this.IsActive( token ), token );
 				if( arranged is not { } result || !IsActive( token ) )
 					return;
 
@@ -546,8 +528,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 			},
 			"Loading dependency graph failed",
 			onError: msg => ShowGraphError( $"The dependencies could not be read: {msg}" ),
-			onFinally: () =>
-			{
+			onFinally: () => {
 				IsGraphBusyOverlayVisible = false;
 				IsGraphLoading = false;
 			} );
@@ -573,8 +554,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		GraphDirection dir = Direction;
 		return RunOpAsync<GraphLayoutResult?>(
 			OpSlot.ThemeLayout,
-			async ( token, _ ) =>
-			{
+			async ( token, _ ) => {
 				GraphLayoutResult? arranged = await Task.Run( () =>
 					token.IsCancellationRequested ? null : GraphLayout.Arrange( shown, dir, next.Form.Layout ) );
 				return arranged is not null
@@ -597,15 +577,14 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		bool needsIndex = _nodesById.Count == 0 && snapshot.Nodes.Count > 0;
 		return RunOpAsync(
 			OpSlot.FilterLayout,
-			async ( token, _ ) =>
-			{
+			async ( token, _ ) => {
 				if( debounce && !await CtsHelper.DelayAsync( LimitsDebounceMs, token ) )
 					return;
 				if( !IsActive( token ) || !ReferenceEquals( _graph, snapshot ) )
 					return;
-				var arranged = await FilterAndArrangeAsync(
-					snapshot, Direction, Limits, _pathTargets, needsIndex,
-					() => IsActive( token ) && ReferenceEquals( _graph, snapshot ), token );
+				(FilteredGraph Filtered, GraphLayoutResult Arranged, GraphTheme Theme, GraphIndex? Indexed)? arranged = await this.FilterAndArrangeAsync(
+					snapshot, this.Direction, this.Limits, this._pathTargets, needsIndex,
+					() => this.IsActive( token ) && ReferenceEquals( this._graph, snapshot ), token );
 				if( arranged is { } result && IsActive( token ) && ReferenceEquals( _graph, snapshot ) )
 					CommitFilteredGraph( result.Filtered, result.Indexed, result.Arranged, result.Theme, persistAndUpdateHint: false );
 			},
@@ -622,22 +601,25 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 			Func<bool> canContinue,
 			CancellationToken token )
 	{
-		GraphTheme arrangeTheme = _currentTheme;
-		var initial = await Task.Run( () =>
+		GraphTheme arrangeTheme = this._currentTheme;
+		(FilteredGraph Filtered, GraphLayoutResult Arranged, GraphIndex? Indexed)? initial = await Task.Run( () =>
 		{
-			if( token.IsCancellationRequested )
+			if( token.IsCancellationRequested ) {
 				return ((FilteredGraph Filtered, GraphLayoutResult Arranged, GraphIndex? Indexed)?)null;
+			}
+
 			FilteredGraph f = GraphFilter.Apply( source, dir, limits, targets );
 			GraphLayoutResult a = GraphLayout.Arrange( f.Graph, dir, arrangeTheme.Form.Layout );
 			GraphIndex? idx = reindex ? GraphViewRules.IndexGraph( source ) : null;
 			return (f, a, idx);
 		} );
-		if( initial is not var (filtered, arranged, indexed) || token.IsCancellationRequested )
+		if( initial is not { } initialResult || token.IsCancellationRequested ) {
 			return null;
+		}
+		(FilteredGraph filtered, GraphLayoutResult arranged, GraphIndex? indexed) = initialResult;
 
 		GraphTheme finalTheme = _currentTheme;
-		while( canContinue() && GraphViewRules.NeedsLayoutRearrange( arrangeTheme.Form.Layout, finalTheme.Form.Layout ) )
-		{
+		while( canContinue() && GraphViewRules.NeedsLayoutRearrange( arrangeTheme.Form.Layout, finalTheme.Form.Layout ) ) {
 			arrangeTheme = finalTheme;
 			GraphLayoutResult? rearranged = await Task.Run( () =>
 				token.IsCancellationRequested ? null : GraphLayout.Arrange( filtered.Graph, dir, arrangeTheme.Form.Layout ) );
@@ -658,16 +640,15 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	{
 		_shown = filtered.Graph;
 		_hiddenNodes = filtered.HiddenNodes;
-		if( indexed is var (nodesById, childrenByParent, parentsByChild) )
-		{
-			_nodesById = nodesById;
-			_childrenByParent = childrenByParent;
-			_parentsByChild = parentsByChild;
-			if( !persistAndUpdateHint )
-				UpdatePathFocusText();
+		if( indexed is { } graphIndex ) {
+			this._nodesById = graphIndex.NodesById;
+			this._childrenByParent = graphIndex.ChildrenByParent;
+			this._parentsByChild = graphIndex.ParentsByChild;
+			if( !persistAndUpdateHint ) {
+				this.UpdatePathFocusText();
+			}
 		}
-		if( persistAndUpdateHint )
-		{
+		if( persistAndUpdateHint ) {
 			PersistSavedGraph();
 			ShowHint = _graph.Nodes.Count == 0;
 			UpdatePathFocusText();
@@ -681,8 +662,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	{
 		if( IsDisposed )
 			return Task.CompletedTask;
-		if( node is null )
-		{
+		if( node is null ) {
 			CloseDetails();
 			return Task.CompletedTask;
 		}
@@ -704,8 +684,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		if( IsDisposed )
 			return Task.CompletedTask;
 		DetailStore.Clear();
-		if( _detailNode is not { } node )
-		{
+		if( _detailNode is not { } node ) {
 			CancelOp( OpSlot.Detail );
 			return Task.CompletedTask;
 		}
@@ -727,8 +706,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 	private Task LoadPreviewAsync( GraphNode node, long previewGen )
 		=> RunOpAsync(
 			OpSlot.Preview,
-			async ( token, _ ) =>
-			{
+			async ( token, _ ) => {
 				byte[]? bytes = node.VersionId > 0 ? await _details.GetPreviewImageAsync( node.VersionId, token ) : null;
 				if( !IsCurrentPreview( token, previewGen, node.Id ) )
 					return;
@@ -739,8 +717,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 				PreviewStatusText = "no preview";
 			},
 			$"Preview of '{node.Name}' failed",
-			onError: _ =>
-			{
+			onError: _ => {
 				if( _detailNode?.Id == node.Id )
 					PreviewStatusText = "no preview";
 			} );
@@ -752,8 +729,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		string type = node.TypeName.Length > 0 ? node.TypeName : node.Ext.ToUpperInvariant() + " file";
 		InfoType = node.Category.Length > 0 ? $"{type} · {node.Category}" : type;
 		InfoSize = ByteSize.Format( node.Size, " " );
-		InfoVersions = node.Versions switch
-		{
+		InfoVersions = node.Versions switch {
 			0 => "no versions",
 			1 => $"1 version (id {node.VersionId})",
 			_ => $"{node.Versions} versions, latest id {node.VersionId}",
@@ -791,13 +767,16 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 
 	private void HandleLimitChanged( double value, int max, string label, bool isServerCapped, Action<double> setClamped )
 	{
-		if( _suppressLimitReload || IsDisposed )
-			return;
-		var (clamped, adjusted, feedback) = GraphViewRules.ClampLimit( value, max, label, isServerCapped );
-		LimitFeedbackText = feedback ?? string.Empty;
-		if( adjusted || double.IsNaN( value ) || Math.Abs( value - clamped ) > 0.001 )
-			UiGuards.RunSuppressed( ref _suppressLimitReload, () => setClamped( clamped ) );
-		ApplyLimitsChanged( debounce: true );
+		GraphViewRules.TryApplyLimitChange(
+			ref this._suppressLimitReload,
+			this.IsDisposed,
+			value,
+			max,
+			label,
+			isServerCapped,
+			feedback => this.LimitFeedbackText = feedback,
+			setClamped,
+			() => this.ApplyLimitsChanged( debounce: true ) );
 	}
 
 	private void ApplyLimitsChanged( bool debounce )
@@ -831,8 +810,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		_roots = [ .. saved.Roots ];
 		_pathTargets = [ .. saved.PathTargets ];
 		SavedFolderPath = saved.SelectedFolderPath;
-		if( saved.Graph is { Nodes.Count: > 0 } cached )
-		{
+		if( saved.Graph is { Nodes.Count: > 0 } cached ) {
 			_graph = cached;
 			_shown = DependencyGraph.Empty;
 			_hiddenNodes = 0;
@@ -846,8 +824,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		if( _state is null )
 			return;
 		GraphSessionState graphState = _state.GetGraphState();
-		if( _roots.Count == 0 )
-		{
+		if( _roots.Count == 0 ) {
 			graphState.SavedGraph = null;
 			return;
 		}
@@ -887,28 +864,21 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		if( IsDisposed )
 			return default;
 		(CancellationTokenSource opCts, CancellationTokenSource? linkedCts, CancellationToken token) =
-			CtsHelper.BeginLinked( ref _opSlots[ (int)slot ], _lifetimeCts );
+			CtsHelper.BeginLinked( ref _opSlots[ ( int )slot ], _lifetimeCts );
 		using CancellationTokenSource? guard = linkedCts;
 		if( token.IsCancellationRequested )
 			return default;
 
-		try
-		{
+		try {
 			return await work( token, opCts );
-		}
-		catch( Exception ex ) when( ex is OperationCanceledException or ObjectDisposedException )
-		{
+		} catch( Exception ex ) when( ex is OperationCanceledException or ObjectDisposedException ) {
 			return default;
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( LogCategory, $"{errorLogPrefix}: {ex.Message}", ex );
 			if( IsCurrent( slot, opCts ) )
 				onError?.Invoke( ex.Message );
 			return default;
-		}
-		finally
-		{
+		} finally {
 			if( IsCurrent( slot, opCts ) )
 				onFinally?.Invoke();
 		}
@@ -922,8 +892,7 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 		Action? onFinally = null )
 		=> RunOpAsync<bool>(
 			slot,
-			async ( token, opCts ) =>
-			{
+			async ( token, opCts ) => {
 				await work( token, opCts );
 				return true;
 			},
@@ -931,10 +900,10 @@ public sealed partial class DependencyGraphViewModel : ObservableObject, IDispos
 			onError,
 			onFinally );
 
-	private void CancelOp( OpSlot slot ) => CtsHelper.CancelAndDispose( ref _opSlots[ (int)slot ] );
+	private void CancelOp( OpSlot slot ) => CtsHelper.CancelAndDispose( ref _opSlots[ ( int )slot ] );
 	private bool IsActive( CancellationToken token ) => !IsDisposed && !token.IsCancellationRequested;
 	private bool IsCurrent( OpSlot slot, CancellationTokenSource opCts )
-		=> !IsDisposed && ReferenceEquals( Volatile.Read( ref _opSlots[ (int)slot ] ), opCts );
+		=> !IsDisposed && ReferenceEquals( Volatile.Read( ref _opSlots[ ( int )slot ] ), opCts );
 	private bool IsCurrentPreview( CancellationToken token, long previewGen, int nodeId )
 		=> IsActive( token ) && previewGen == Volatile.Read( ref _previewGeneration ) && _detailNode?.Id == nodeId;
 

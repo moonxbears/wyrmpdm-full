@@ -1,6 +1,3 @@
-using System.Reflection;
-using System.Runtime.ExceptionServices;
-
 using HackPDM.Core.Application;
 using HackPDM.Core.Configuration;
 using HackPDM.Core.Contracts;
@@ -50,14 +47,12 @@ public sealed class PdmAdapterHost : IDisposable, IAsyncDisposable
 		LocalFiles = localFiles;
 		_ownedWatcher = ownedWatcher;
 
-		_onFilesChanged = batch =>
-		{
+		_onFilesChanged = batch => {
 			string[] paths = [ .. batch.Select( static c => c.FullPath ) ];
 			_eventStream.Publish( PdmDomainEventKind.VaultFilesChanged, changedPaths: paths );
 		};
 		_onWatcherOverflowed = () => _eventStream.Publish( PdmDomainEventKind.VaultWatcherOverflowed );
-		_onLockChanged = () =>
-		{
+		_onLockChanged = () => {
 			OperationLockInfo? info = OperationLock.Current;
 			_eventStream.Publish(
 				PdmDomainEventKind.OperationLockChanged,
@@ -102,17 +97,15 @@ public sealed class PdmAdapterHost : IDisposable, IAsyncDisposable
 
 	public async ValueTask DisposeAsync()
 	{
-		if( _disposed )
+		if( this._disposed )
 			return;
-		try
-		{
-			Workflow.PrepareForShutdown();
-			await Workflow.WaitActiveCommitCleanupAsync( TimeSpan.FromSeconds( 5 ) ).ConfigureAwait( false );
+		try {
+			this.Workflow.PrepareForShutdown();
+			await this.Workflow.WaitActiveCommitCleanupAsync( TimeSpan.FromSeconds( 5 ) ).ConfigureAwait( false );
+		} catch( Exception ex ) {
+			HackLogger.Warn( "Adapters", $"Adapter host shutdown cleanup failed: {ex.Message}", ex );
 		}
-		catch
-		{
-		}
-		Dispose();
+		this.Dispose();
 	}
 }
 
@@ -272,8 +265,7 @@ public sealed class PdmAdapterHostBuilder
 		ISettingsProvider? settings = _settingsProvider
 			?? ( !string.IsNullOrWhiteSpace( _settingsFilePath ) ? new JsonFileSettingsProvider( _settingsFilePath ) : null );
 
-		if( settings is not null )
-		{
+		if( settings is not null ) {
 			OdooDefaults.Instance.Settings = settings;
 			HackDefaults.Instance.SettingsProvider = settings;
 		}
@@ -284,8 +276,7 @@ public sealed class PdmAdapterHostBuilder
 		if( !string.IsNullOrWhiteSpace( _tempRootPath ) )
 			PdmConstants.TemporaryPath = _tempRootPath;
 
-		if( _hasEndpointConfig )
-		{
+		if( _hasEndpointConfig ) {
 			OdooDefaults odoo = OdooDefaults.Instance;
 			OdooConnectionSettings conn = odoo.Connection;
 			conn.OdooUseHttps = _useHttps;
@@ -338,20 +329,11 @@ public sealed class PdmAdapterHostBuilder
 		IPdmSessionContext sessionContext,
 		PdmEventStream eventStream )
 	{
-		// Invoke PdmWorkflowService's constructor without emitting an IL TypeReference to HackPDM.Core.Ops.OpDownloadResume
-		// so AdapterParityArchitectureTests and FullParityArchitectureTests enforce strict Ops isolation.
-		ConstructorInfo[] ctors = typeof( PdmWorkflowService ).GetConstructors( BindingFlags.Public | BindingFlags.Instance );
-		ConstructorInfo? targetCtor = ctors.FirstOrDefault( static c => c.GetParameters().Length == 6 );
-		if( targetCtor is null )
-			throw new InvalidOperationException( "Expected 6-parameter constructor on HackPDM.Core.Services.PdmWorkflowService." );
-		try
-		{
-			return (IPdmWorkflowService)targetCtor.Invoke( [ null, localFiles, null, operationLock, sessionContext, eventStream ] );
-		}
-		catch( TargetInvocationException ex ) when( ex.InnerException is not null )
-		{
-			ExceptionDispatchInfo.Throw( ex.InnerException );
-			throw;
-		}
+		return PdmWorkflowService.Create(
+			reporter: null,
+			localFiles: localFiles,
+			operationLock: operationLock,
+			sessionContext: sessionContext,
+			eventStream: eventStream );
 	}
 }

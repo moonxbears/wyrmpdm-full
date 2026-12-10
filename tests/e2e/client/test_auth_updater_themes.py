@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import stat
 
 from tests.e2e.client._helpers import (
     ClientE2ETestCase,
@@ -175,20 +174,40 @@ class TestPersistenceAndThemeLifecycleF7(ClientE2ETestCase):
 
     @tier(1)
     @feature("F7")
-    def test_login_logout_and_credentials_dat_persistence(self) -> None:
+    def test_login_logout_and_session_only_memory_credentials(self) -> None:
         isolated = self.ctx.config.artifacts_dir / unique_name("f7_creds_home")
         with self.spawn_client(isolated_home=isolated, role="engineer") as (proc, bridge):
-            cred_file = proc.config_dir / "credentials.dat"
-            self.assertTrue(cred_file.is_file(), f"Missing credentials.dat at {cred_file}")
-            mode = stat.S_IMODE(cred_file.stat().st_mode)
-            self.assertEqual(mode, 0o600, f"credentials.dat mode should be 0600, got {oct(mode)}")
+            self.assertIs(bridge.call("session.status").get("loggedIn"), True)
+            self.assertEqual(
+                list(proc.isolated_home.rglob("credentials.dat")),
+                [],
+                f"Fail-closed memory credential store must never write credentials.dat under {proc.isolated_home}",
+            )
+            settings_file = proc.config_dir / "settings.json"
+            self.assertTrue(settings_file.is_file(), f"Missing settings.json at {settings_file}")
+            self.assertNotIn(
+                self.ctx.vault.engineer.password,
+                settings_file.read_text(encoding="utf-8"),
+                "Password must never be written to settings.json",
+            )
             self.assertIs(bridge.call("session.logout").get("loggedIn"), False)
 
-        with self.spawn_client(isolated_home=isolated) as (_, bridge2):
+        with self.spawn_client(isolated_home=isolated) as (proc2, bridge2):
             cfg = bridge2.call("config.get")["odoo"]
-            self.assertIs(cfg.get("hasPassword"), True)
-            self.assertEqual(cfg.get("OdooUser"), self.ctx.vault.engineer.login)
-            self.assertIs(bridge2.call("session.login", {"dialogs": "auto_ok"}, timeout=90.0).get("loggedIn"), True)
+            self.assertEqual(cfg.get("OdooDb"), self.ctx.config.db_name)
+            self.assertFalse(cfg.get("OdooUser"), f"Session-only credentials must not persist user across restart: {cfg!r}")
+            retry = bridge2.call(
+                "session.login",
+                {"user": self.ctx.vault.engineer.login, "dialogs": "auto_ok"},
+                timeout=90.0,
+            )
+            self.assertIs(
+                retry.get("loggedIn"),
+                False,
+                f"Password must not persist across client restart under HACKPDM_CREDENTIAL_STORE=memory: {retry!r}",
+            )
+            self.assertIs(self.login_as("engineer", bridge=bridge2, proc=proc2).get("loggedIn"), True)
+            self.assertEqual(list(proc2.isolated_home.rglob("credentials.dat")), [])
             self.assertIs(bridge2.call("session.logout").get("loggedIn"), False)
 
     @tier(1)

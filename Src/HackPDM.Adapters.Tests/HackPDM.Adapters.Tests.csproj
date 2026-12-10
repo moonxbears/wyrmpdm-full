@@ -39,9 +39,6 @@
     <ProjectReference Include="..\Adapters\HackPDM.Adapters.Common\HackPDM.Adapters.Common.csproj" />
     <ProjectReference Include="..\Adapters\HackPDM.Adapters.Api\HackPDM.Adapters.Api.csproj" />
     <ProjectReference Include="..\Adapters\HackPDM.Adapters.Mcp\HackPDM.Adapters.Mcp.csproj" />
-    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Rest\HackPDM.Adapters.Rest.csproj" />
-    <ProjectReference Include="..\Adapters\HackPDM.Adapters.Grpc\HackPDM.Adapters.Grpc.csproj" />
-    <ProjectReference Include="..\Adapters\HackPDM.Adapters.GraphQl\HackPDM.Adapters.GraphQl.csproj" />
   </ItemGroup>
 
 </Project>

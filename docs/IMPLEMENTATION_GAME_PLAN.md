@@ -5,12 +5,16 @@ Actionable, reconciled cross-repository implementation plan addressing every con
 > **Audit Baseline Snapshot (2026-12-09):**
 > - **Build & Test Health:** All 10 build/test targets pass (`1,092 passed / 0 failed / 55 skipped` across `HackPDM.Full.Tests` [175], `HackPDM.Adapters.Tests` [60], `AutomationBridge.Tests` [110], and `deps/lite` `HackPDM.Tests` [747 passed, 55 skipped]). Zero `HackPDM.Adapters.*` or server-framework DLLs in Release desktop outputs; exact asset parity (`16` `.ttf` / `20` font files, `224` `Icons/*.svg` [86 Kernel + 138 Full, 0 overlap], `9` `StatusIcons/*.svg`, `0` Direct2D hazards).
 > - **Audit Coverage:** 100% of confirmed findings across all 5 audit reports (`full-app` M1–M5/L1–L8, `legacy-parity` H1/M1–M4/L1–L4, `adapters` H1–H5/M6–M11/L12–L16/I17, `core-lite` H1–H5/M6–M14/L15–L18, and `build-e2e` H1–H3/M4–M6/L7–L8) are assigned below with all 6 cross-plan architectural reconciliations applied.
+>
+> **Cleanup Progress Snapshot (2026-12-10):**
+> - **Completed & Verified:** `AGENTS.md` engineering contract (`§1`–`§6`); `deps/odoo` Phase 0 (`W0.1`–`W0.3`, commit `6af9709`, plus E2E/CI mirror hygiene); `deps/lite` `W2.5`, `W3.5` (locked `D1 = Option B`), `W3.9` (locked `D2 = Option A`), partial `W2.12`, plus legacy seam retirements (`AppConfig.json`, `HackPdmAllowLegacyScalarFallback`, legacy `PdmWorkflowService` compat surface, canonical resume ops in `CoreOperationCatalog`, shared `HackPDM.Presentation.Imaging.PngEncoder`); `wyrmpdm-full` removal of deferred `Rest`/`Grpc`/`GraphQl` adapters (4 active adapters remain: `Common`, `Api`, `Mcp`, `AutomationBridge`), `F2.1`–`F2.3`, `F3.1` (`D1 = Option B`), `F3.2`–`F3.6`, `A1.1`, `A1.7`, `A2.1`, `A2.2`, partial `A2.6` (`#10-L13a` & `#10-L16f`), `Order2AutomationBridgeTests` explicit assertion, `PngEncoder` deduplication, `CoreOperationCatalog` resume descriptor cleanup, neutral `Package.appxmanifest` publisher; Phase 7 `C2A`, `C3A`, `C3B`, fail-closed placeholder digest guards for `C2B`, and `C3C` items 1, 2, and 4 (plus `README.md`, `docs/AUTOMATION.md`, `docs/RELEASING.md`, and this plan reconciled).
+> - **Verified Build, Test & Publish Health (2026-12-10):** `1,204 passed / 0 failed / 54 skipped` across `HackPDM.Full.Tests` (`189/189`), `HackPDM.Adapters.Tests` (`60/60`), `AutomationBridge.Tests` (`105/105`), and `deps/lite` `HackPDM.Tests` (`850 passed / 54 skipped` live/keyring/big-file); `HackPDM.Full.sln -c Release` (`0` warnings, `0` errors), `HackPDM.Adapters.sln -c Release` (`0` errors, `1` pre-existing `Uno0001` warning in `UiInspector.cs:473`), `EnableSmokeTests=true` & `EnableAutomationAdapter=true` builds (`0` errors); `linux-x64` self-contained Release publish audit (`0` forbidden adapter/server DLLs, `16` `.ttf` / `20` font files, `224` `Icons/*.svg`, `9` `StatusIcons/*.svg`); byte-for-byte `global.json` and `.editorconfig` parity verified. *(Live Odoo smoke & Python E2E remain Linux/WSL2-only and were not executed on native Windows.)*
 
 ---
 
 ## 1. Cross-Repo Execution Sequence & Phase Overview
 
-Changes strictly flow upward (`wyrmpdm-odoo` -> `wyrmpdm-lite` -> `deps/lite` submodule bump -> `wyrmpdm-full`) in compliance with `AGENTS.md` §1 and §5 (never patch `deps/lite` in place inside `wyrmpdm-full`).
+Coordinated edits across **`wyrmpdm-odoo`**, **`deps/lite`** (`wyrmpdm-lite`), and **`wyrmpdm-full`** are permitted while strictly preserving upward-only dependency flow (`wyrmpdm-odoo` -> `wyrmpdm-lite` -> `wyrmpdm-full`), zero `HackPDM.Full*` knowledge in `deps/lite`, and push-Lite-first submodule hygiene (`scripts/push-all.ps1` / `.githooks/pre-push`; commit/push local `deps/odoo` separately) in compliance with `AGENTS.md` `§1`–`§6` (`§1` topology & submodule rules, `§2` scalability/layer boundaries, `§3` code structure/SLAP/SLOC/style, `§4` clean replacement & deletion policy, `§5` hard bans, `§6` workflow & verification DoD).
 
 | Phase | Target Repo | Scope & Deliverables | Depends On |
 |---|---|---|---|
@@ -26,14 +30,14 @@ Changes strictly flow upward (`wyrmpdm-odoo` -> `wyrmpdm-lite` -> `deps/lite` su
 
 ---
 
-## 2. Open Product Decisions
+## 2. Open Product Decisions (Locked)
 
-Two scope choices require explicit confirmation before executing the affected items (defaults below are recommended and reflected in the plan):
+Both scope choices are **locked**: **`D1 = Option B`** and **`D2 = Option A`**.
 
-| # | Decision | Option A (Recommended Default) | Option B (Alternative) | Affected Items |
+| # | Decision | Locked Choice | Alternative (Not Selected) | Affected Items |
 |---|---|---|---|---|
-| **D1** | **Read-Only File Types & Ignore Filters Viewer Placement** (`#9-M4` / `#7-L3`) | Move the pure read-only **Registered Types & Ignore Filters** viewer into `deps/lite` (`HackPDM.Presentation` + `HackPDM.UI.Kernel`, backed strictly by enriched `IPdmReadClient.GetLookupTablesAsync`) so Lite users can inspect rules explaining `Ft`/`If` badges; keep the Full-only **Local Vault Unknown-Extension Scanner** (`ScanVaultCommand`) injected via `UiSlotKeys` in `Src/HackPDM.Full/Modules/FileTypeManagerModule.cs`. | Keep the entire `OdooFileTypeManagerView` in `HackPDM.Full`, still shipping the enriched `LookupTablesDto` in `wyrmpdm-lite` so `OdooFileTypeManagerViewModel` eliminates direct `OdooDefaults.Instance` / `HackDefaults.Instance` singleton coupling. | `W3.5`, `F3.1` |
-| **D2** | **True >2 GiB File Upload Support on Odoo Server** (`#9-L4`) | Fix client `ContentTransfer.cs:281-297` to deserialize `upload_chunk` offset as `Result<long>` (`W3.9`) while keeping Odoo's explicit 2 GiB cap (`hp_upload.py:21` `MAX_FILE_BYTES = 2**31 - 1`, aligned with Odoo 16 core `ir.attachment.file_size` `int4`). | Also execute `W0.4` in `wyrmpdm-odoo`: migrate `hp_upload.size`/`received`, `hp_version.file_size`, and `hp_entry.latest_file_size` to 64-bit `bigint` and raise `MAX_FILE_BYTES` (requires handling Odoo 16 `ir.attachment.file_size` `int4` limit). | `W0.4`, `W3.9` |
+| **D1** | **Read-Only File Types & Ignore Filters Viewer Placement** (`#9-M4` / `#7-L3`) | **Option B (Locked):** Keep `OdooFileTypeManagerView` in `HackPDM.Full`, backed by the enriched `LookupTablesDto` (`W3.5`, complete) and `IPdmReadClient.GetLookupTablesAsync` / `GetSessionStatusAsync` (`F3.1`, complete) so `OdooFileTypeManagerViewModel` eliminates all direct `OdooDefaults.Instance` / `HackDefaults.Instance` singleton coupling. | *Option A (Not Selected):* Move the pure read-only **Registered Types & Ignore Filters** viewer into `deps/lite` (`HackPDM.Presentation` + `HackPDM.UI.Kernel`) and inject Full's local vault scanner via `UiSlotKeys`. | `W3.5` (done), `F3.1` (done) |
+| **D2** | **True >2 GiB File Upload Support on Odoo Server** (`#9-L4`) | **Option A (Locked):** Fix client `ContentTransfer.cs` to deserialize `upload_chunk` offset as `Result<long>` (`W3.9`, complete with `OdooRpc.Convert<long>`) while keeping Odoo's explicit 2 GiB cap (`hp_upload.py:21` `MAX_FILE_BYTES = 2**31 - 1`, aligned with Odoo 16 core `ir.attachment.file_size` `int4`). | *Option B (Not Selected / Deferred):* Execute `W0.4` in `wyrmpdm-odoo` to migrate `hp_upload.size`/`received`, `hp_version.file_size`, and `hp_entry.latest_file_size` to 64-bit `bigint` and raise `MAX_FILE_BYTES`. | `W3.9` (done), `W0.4` (not selected) |
 
 ---
 
@@ -52,35 +56,34 @@ All six cross-cutting tensions discovered during plan verification are resolved 
    - Add `PdmOperationCapabilities.RequiresPlanDigest` to all 9 mutating `Execute*` descriptors + `expectedPlanDigest` parameter on `pdm.execute_download_versions`; `PolicyGuardedWorkflowService` and `McpToolExecutor` enter Core's `AsyncLocal` narrowed-policy scope when invoking `IPdmWorkflowService` (and share `PdmPolicyCommandGuard.ValidatePlanDigest`).
    - Reuse existing `internal static AppUiConfig LoadUiConfig()` at `deps/lite/Src/HackPDM.UI.Kernel/Storage/AppSettingsStore.cs:40` in `App.xaml.cs` (no new `TryLoadSync()`), paired with `_osIsDarkCaptured` first-call guard in `FullThemeService.ApplyStartupResources`.
 6. **Credential Store Alias Purge & `OpCommit` Cancellation Rollback (`C3A`, `W2.11`):**
-   - Change `HACKPDM_CREDENTIAL_STORE: file` -> `memory` in both `odoo-integration.yml` files and `tests/e2e/README.md`, and remove the undocumented `"file"` fallback alias at `deps/lite/Src/HackPDM.Core/Credentials/CrossPlatformCredentialManager.cs:50` in `wyrmpdm-lite` (`AGENTS.md` §5).
+   - Change `HACKPDM_CREDENTIAL_STORE: file` -> `memory` in both `odoo-integration.yml` files and `tests/e2e/README.md`, and remove the undocumented `"file"` fallback alias at `deps/lite/Src/HackPDM.Core/Credentials/CrossPlatformCredentialManager.cs:50` in `wyrmpdm-lite` (`AGENTS.md` §2, §4 & §5).
    - Wrap `PreResolveDirectoriesAsync` (`OpCommit.cs:123`) so **both** `OperationCanceledException` and non-cancellation exceptions invoke `commit.ServerClear(CancellationToken.None)` whenever `commit.id > 0`.
 
 ---
 
 ## 4. Phase 0 — `wyrmpdm-odoo` Prerequisite Work Items
 
-> **Bonus Audit Discovery (Verified in `wyrmpdm-odoo/addons/hackpdm/models/hp_directory.py` & `security/ir.model.access.csv:6`):**
-> `hp.directory.restore`, `hp.directory.logical_delete`, and `hp.directory.permanent_delete` do **not** exist in `wyrmpdm-odoo`. `deps/lite/Src/HackPDM.Core/Odoo/Models/HpDirectory.cs:138-151` already calls `OdooRpc.ExecuteAsync("hp.directory", "restore", ...)` which throws Odoo `AttributeError` at runtime; `group_pdm_user` has `perm_write=0, perm_unlink=0` on `hp.directory`; and `hp_directory.write({"deleted": True})` (`hp_directory.py:117-130`) cascades only to subdirectories, not entries. All other audited server contracts (`hp.entry` search fields, `hp.type`/`hp.entry.name.filter`/`hp.settings` read ACLs, `hp.version` preview image validation) are already present.
+> **Phase 0 Status Update:** `W0.1` (`hp.directory.logical_delete`), `W0.2` (`hp.directory.restore`), and `W0.3` (`hp.directory.permanent_delete`) are **implemented** in `deps/odoo/addons/hackpdm/models/hp_directory.py` (commit `6af9709`) with RBAC tests in `deps/odoo/tests/e2e/security/test_rbac_acls.py`. `W0.4` is not selected under locked `D2 = Option A`. `W0.5` (immutable GHCR `CI_IMAGE_REF` publish & pin) remains pending.
 
-- [ ] **W0.1 — `hp.directory.logical_delete(self, dir_ids)`** *(Addresses `#9-H1`; prerequisite for `W3.1`)*
+- [x] **W0.1 — `hp.directory.logical_delete(self, dir_ids)`** *(Completed in `deps/odoo` commit `6af9709`; addresses `#9-H1`; prerequisite for `W3.1`)*
   - **Repo:** `wyrmpdm-odoo`
   - **Files & Symbols:** `addons/hackpdm/models/hp_directory.py` (`hp_directory.logical_delete`), `tests/test_functions.py`, `tests/test_safeguards.py`, `tests/e2e/security/test_rbac_acls.py`
   - **Fix Design:** Add `@api.model def logical_delete(self, dir_ids)` callable by `group_pdm_user`+ (explicit user/entry-write RBAC guard so `group_pdm_viewer` receives `AccessError`): validate positive integer IDs; reject vault root (`parent_id == False`) with `UserError`/`ValidationError`; collect all non-deleted subtree directories and entries via recursive CTE; for non-admins, verify no subtree entry is checked out to another user (reusing `hp_guard.check_checkout_holder`); inside one transaction `.sudo().write({"deleted": True})` on entries and directories (preserving existing audit logging conventions); return deterministic `{"deleted_dir_ids": [...], "deleted_entry_ids": [...]}`.
   - **Verification:** Odoo unit tests (empty dir, nested subtree, blocked when entry held by another user, root dir rejected, viewer `AccessError`) + `tests/e2e/security/test_rbac_acls.py`.
 
-- [ ] **W0.2 — `hp.directory.restore(self, dir_ids, recursive=True)`** *(Fixes broken `HpDirectory.RestoreAsync` RPC at `HpDirectory.cs:138-151`)*
+- [x] **W0.2 — `hp.directory.restore(self, dir_ids, recursive=True)`** *(Completed in `deps/odoo` commit `6af9709`; fixes broken `HpDirectory.RestoreAsync` RPC at `HpDirectory.cs:138-151`)*
   - **Repo:** `wyrmpdm-odoo`
   - **Files & Symbols:** `addons/hackpdm/models/hp_directory.py` (`hp_directory.restore`), `tests/test_functions.py`, `tests/test_safeguards.py`, `tests/e2e/security/test_rbac_acls.py`
   - **Fix Design:** Add `@api.model def restore(self, dir_ids, recursive=True)` matching `HpDirectory.RestoreAsync` exact signature and return contract; callable by `group_pdm_user`+ (`viewer` receives `AccessError`); validate positive integer IDs; verify each target directory's parent is active (reusing `_validate_parent_id`, allowing parents also being restored in the same call); restore target dirs (and deleted descendants when `recursive=True`) via `.sudo().write({"deleted": False})`; return `{"restored_dir_ids": [...]}`.
   - **Verification:** Odoo unit tests (single/recursive restore, deleted-parent rejection, viewer denied) + security E2E.
 
-- [ ] **W0.3 — `hp.directory.permanent_delete(self, dir_ids)`** *(Addresses `#9-M1`; prerequisite for `W3.2`)*
+- [x] **W0.3 — `hp.directory.permanent_delete(self, dir_ids)`** *(Completed in `deps/odoo` commit `6af9709`; addresses `#9-M1`; prerequisite for `W3.2`)*
   - **Repo:** `wyrmpdm-odoo`
   - **Files & Symbols:** `addons/hackpdm/models/hp_directory.py` (`hp_directory.permanent_delete`), `tests/test_functions.py`, `tests/test_safeguards.py`, `tests/e2e/security/test_rbac_acls.py`
   - **Fix Design:** Add `@api.model def permanent_delete(self, dir_ids)` gated by `hp_guard.require_admin(self.env, "permanent_delete")` (non-admin user & viewer receive `AccessError`); validate positive integer IDs; reject vault root (`parent_id == False`); collect all subtree directory IDs (ordered deepest-first so parent/child FK unlink succeeds) and all subtree `hp.entry` IDs (both active and deleted); call `self.env["hp.entry"].permanent_delete(entry_ids)` when non-empty; unlink subtree `hp.directory` rows deepest-first; log audit record matching `hp_entry.permanent_delete`; return `{"deleted_dir_ids": [...], "deleted_entry_ids": [...]}`.
   - **Verification:** Odoo unit tests (non-admin/viewer `AccessError`, root rejected, empty & populated subtrees purged with versions/attachments/properties, zero FK violations) + security E2E.
 
-- [ ] **W0.4 (Optional — Subject to Decision D2) — >2 GiB Upload Support** *(Server half of `#9-L4`)*
+- [ ] **W0.4 (Deferred / Not Selected — Locked `D2 = Option A`) — >2 GiB Upload Support** *(Server half of `#9-L4`)*
   - **Repo:** `wyrmpdm-odoo`
   - **Files & Symbols:** `addons/hackpdm/models/hp_upload.py` (`MAX_FILE_BYTES`, `size`, `received`), `hp_version.py` (`file_size`), `hp_entry.py` (`latest_file_size`), migration script.
   - **Fix Design:** Only if D2 selects Option B: migrate size/offset columns to 64-bit `bigint` and raise `MAX_FILE_BYTES` while accounting for Odoo 16 core `ir.attachment.file_size` (`int4`).
@@ -147,7 +150,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
     4. **`PdmPolicyGate.Authorize` (`#12-L15`):** Check `operation.Capabilities.HasFlag(PdmOperationCapabilities.RequiresAdmin) && !session.Current.IsPdmAdmin` -> return `PdmErrorCode.Forbidden`.
   - **Tests:** `Order1ParityRegressionTests` & `CoreRefactorContractsTests` covering `DownloadVersions` digest roundtrip (`WorkingFolder` + `TempFolder` + resume/pause/progress), all 9 `RequiresPlanDigest` descriptors, ambient narrowed policy digest enforcement, and `PdmPolicyGate` admin rejection.
 
-- [ ] **W2.5 — Public Ops-free `PdmWorkflowService.Create(...)` factory (`#10-H5` prerequisite)**
+- [x] **W2.5 — Public Ops-free `PdmWorkflowService.Create(...)` factory (`#10-H5` prerequisite)** *(Completed & verified in `deps/lite`)*
   - **Repo:** `wyrmpdm-lite`
   - **Files & Symbols:** `Src/HackPDM.Core/Services/PdmWorkflowService.cs:25-35`
   - **Fix Design:** Add canonical public factory `public static PdmWorkflowService Create(IOperationReporter? reporter = null, ILocalFileWatcher? localFiles = null, IPdmOperationLock? operationLock = null, IPdmSessionContext? sessionContext = null, PdmEventStream? eventStream = null)` internally passing `OpDownloadResume.Default`, keeping the internal 6-param constructor for `HackPDM.Tests` custom `OpDownloadResume` injection. Zero `HackPDM.Core.Ops` types in the public signature (unblocks deleting `PdmAdapterHostBuilder` reflection escape in `A2.2`).
@@ -192,7 +195,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - **Fix Design:** Wrap `PreResolveDirectoriesAsync` (`:123`) and `ServerCommit` so **both** `OperationCanceledException` and non-cancellation exceptions invoke best-effort `await commit.ServerClear(CancellationToken.None)` (with warning log on failure) whenever `commit.id > 0` before returning/rethrowing.
   - **Tests:** `Order1ParityRegressionTests` (failure and cancellation mid-`PreResolveDirectoriesAsync` both invoke `ServerClear`).
 
-- [ ] **W2.12 — Dynamic `Ctrl+1..N` nav tooltips, Windows `RequestedTheme` preload, Lite CI/credential alias & hygiene (`#12-M13`, `#7-M4`, `#12-L16`–`#12-L18`, `#13-H2`, `#13-H3`, `#13-M4`, `#13-L8`)**
+- [ ] **W2.12 — Dynamic `Ctrl+1..N` nav tooltips, Windows `RequestedTheme` preload, Lite CI/credential alias & hygiene (`#12-M13`, `#7-M4`, `#12-L16`–`#12-L18`, `#13-H2`, `#13-H3`, `#13-M4`, `#13-L8`)** *(Partially complete in current cleanup: credential `"file"` alias purge, `macos-15-intel` + `Platform`, fail-closed placeholder `ODOO_IMAGE_REF`, `<DefaultLanguage>en-US</DefaultLanguage>`, and dead-code/hygiene cleanups for `_roots`, `QueryEntryDetails`, `SwFileReader`, `UiLockRulesTests`, and `StatusWindowReporter` are done; dynamic `Ctrl+1..N` tooltips, Windows `RequestedTheme` preload, `Fill="#F0AD32"`, `OpDownload` ternary, and remaining silent catches remain pending)*
   - **Repo:** `wyrmpdm-lite`
   - **Files & Symbols:**
     - `Src/HackPDM.UI.Kernel/Hosting/KernelModule.cs:60-68` + `Src/HackPDM.UI.Kernel/Shell/HomeView.xaml.cs`: Remove hardcoded `(Ctrl+3)`/`(Ctrl+4)` from `NavPageRegistration.Tooltip`; compute shortcut suffix dynamically in `HomeView` from ordered 1-based page index (`ShellNavigationRules`).
@@ -235,15 +238,15 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - **Fix Design:** Add `"Download With Dependencies..."` and `"Export With Dependencies to Folder..."` items to `HistoryContextFlyout`; add `DownloadTargetKind.CustomFolder` + `string? CustomTargetDirectory = null` (validating non-empty directory and downloading version + recursive dependency tree preserving relative vault paths without mutating the active working vault); wire `DownloadHistoryWithDependenciesAsync` and `ExportHistoryWithDependenciesAsync` via folder picker dialog. *(Coordinates with `W2.4`.)*
   - **Tests:** `Order1ParityRegressionTests` exporting a version + dependency chain to a temp folder and verifying active vault is untouched.
 
-- [ ] **W3.5 — Enrich `LookupTablesDto` & Lite/Full File Type Manager Split (`#9-M4`, `#7-L3` prerequisite; Decision D1 + Reconciliation #4)**
+- [x] **W3.5 — Enrich `LookupTablesDto` & `EntryFilterDto` (`#9-M4`, `#7-L3` prerequisite; Locked `D1 = Option B` + Reconciliation #4)** *(Completed & verified in `deps/lite`)*
   - **Repo:** `wyrmpdm-lite`
-  - **Files & Symbols:** `Src/HackPDM.Core/Contracts/PdmDtos.cs:84-93`, `Src/HackPDM.Core/Queries/PdmReadClient.cs:101-110` (+ Kernel viewer files under `HackPDM.Presentation`/`HackPDM.UI.Kernel` if D1 Option A is selected)
+  - **Files & Symbols:** `Src/HackPDM.Core/Contracts/PdmDtos.cs:84-93`, `Src/HackPDM.Core/Queries/PdmReadClient.cs:101-110`
   - **Fix Design:**
     1. Apply canonical Reconciliation #4 DTO extensions:
        - `EntryFilterDto(int Id, string Name, string? Regex, bool Ignored, string? Description = null)`
        - `LookupTablesDto(EntryFilters, FileTypes, Properties, Categories, bool? RestrictTypes = null, bool? RestrictProperties = null, bool IsComplete = true)`
     2. Populate all new fields in `PdmReadClient.GetLookupTablesAsync` from `OdooLookupCache`.
-    3. Under **D1 Option A (Recommended)**: Move read-only **Registered Types & Ignore Filters** viewer into `HackPDM.Presentation` + `HackPDM.UI.Kernel` (backed strictly by `IPdmReadClient.GetLookupTablesAsync`) with an extension slot (`UiSlotKeys.FileTypeManagerTabs` / `IFileTypeExtraTabProvider`) for Full's local vault scanner (`F3.1`).
+    3. Under **Locked D1 = Option B**: `OdooFileTypeManagerView` stays in `HackPDM.Full` (`F3.1`), backed strictly by enriched `IPdmReadClient.GetLookupTablesAsync` and `GetSessionStatusAsync` with zero `OdooDefaults.Instance`/`HackDefaults.Instance` singleton coupling.
   - **Tests:** `CoreRefactorContractsTests` verifying `LookupTablesDto` JSON source-gen roundtrip and `PdmReadClient.GetLookupTablesAsync` populating `Description`/`RestrictTypes`/`RestrictProperties`/`IsComplete`.
 
 - [ ] **W3.6 — Expose `Category` column in `HackFileManagerView.xaml` (`#9-L1`)**
@@ -264,7 +267,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - **Fix Design:** Add `Operators.Set` (`"Is Set"`): no value required in `SearchRules.ValidatePropertyFilter`; emit `(targetField, "!=", false)` for `text`/`number`/`date` (and match any existing `hp.version.property` row for `yesno` since boolean `false` is a valid set value); disable value input in `SearchOdooView` when `Unset` or `Set` is selected.
   - **Tests:** `SearchRulesTests` & `QuerySearch` domain-builder tests for `Operators.Set` across `text`, `number`, `date`, `yesno`.
 
-- [ ] **W3.9 — 64-bit `long` upload chunk offset in `ContentTransfer.cs` (`#9-L4` client half)**
+- [x] **W3.9 — 64-bit `long` upload chunk offset in `ContentTransfer.cs` (`#9-L4` client half; Locked `D2 = Option A`)** *(Completed & verified in `deps/lite`, including `OdooRpc.Convert<long>` `Int64` support)*
   - **Repo:** `wyrmpdm-lite`
   - **Files & Symbols:** `Src/HackPDM.Core/Pdm/ContentTransfer.cs:281-297`
   - **Fix Design:** Change `Result<int> reply = await OdooRpc.ExecuteAsync<int>(...)` to `Result<long> reply = await OdooRpc.ExecuteAsync<long>(...)`.
@@ -278,7 +281,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - **Repo:** `wyrmpdm-full`
   - **Procedure:**
     1. Ensure all Phase 1–3 changes (including the 2 ahead commits and 23 dirty files) are committed, tested, and pushed to `origin/wyrmpdm-lite` in `moonxbears/wyrmpdm`.
-    2. Reset/clean `deps/lite` inside `wyrmpdm-full` (never leave local patches under `deps/lite/`) and advance strictly via:
+    2. Ensure `deps/lite` is clean with zero dangling or unpushed gitlink pointers (push `deps/lite` to `origin/wyrmpdm-lite` before `wyrmpdm-full`, e.g., via `scripts/push-all.ps1` / `.githooks/pre-push`), or advance cleanly via:
        ```bash
        git -C deps/lite fetch origin wyrmpdm-lite --tags
        git -C deps/lite checkout <pushed-lite-sha-or-vX.Y.Z>
@@ -320,7 +323,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
 
 #### 5.2 Architecture & Test Hardening
 
-- [ ] **F2.1 — Audit built `HackPDM.Full` (`HackPDM.dll`) head + `BannedSymbols` hardening + `NetArchTest` cleanup (`#7-M3` / `#13-M6`, Wave A)**
+- [x] **F2.1 — Audit built `HackPDM.Full` (`HackPDM.dll`) head + `BannedSymbols` hardening + `NetArchTest` cleanup (`#7-M3` / `#13-M6`, Wave A)** *(Completed & verified)*
   - **Files & Symbols:** `BannedSymbols.Full.txt`, new `BannedSymbols.FullLibs.txt`, `Src/HackPDM.Full.{Theming,Graph,Presentation}/*.csproj`, `Src/HackPDM.Full.Tests/Architecture/FullParityArchitectureTests.cs`, `Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj:13`, `AGENTS.md` §2
   - **Fix Design:**
     1. Add `T:HackPDM.Core.Odoo.OdooRpc` and `T:HackPDM.Core.Odoo.OdooTransport` to `BannedSymbols.Full.txt` (verified `HackPDM.UI.Kernel` has 0 refs to either).
@@ -329,12 +332,12 @@ All six cross-cutting tensions discovered during plan verification are resolved 
     4. Remove unused `<PackageReference Include="NetArchTest.eNhancedEdition" Version="1.4.5" />` from `Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj:13` and update `AGENTS.md` §2 table to note `PEReader`/metadata suites.
   - **Verification:** `dotnet build HackPDM.Full.sln -c Release && dotnet test Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj -c Release --no-build`.
 
-- [ ] **F2.2 — Purge dead `DependencyGraphLoader.Parse(IReadOnlyDictionary)` & harden `JsonElement`/failure tests (`#7-M5`, Wave A)**
+- [x] **F2.2 — Purge dead `DependencyGraphLoader.Parse(IReadOnlyDictionary)` & harden `JsonElement`/failure tests (`#7-M5`, Wave A)** *(Completed & verified)*
   - **Files & Symbols:** `Src/HackPDM.Full.Graph/DependencyGraph.cs:160-206,239-284`, `Src/HackPDM.Full.Tests/Operations/DependencyGraphLoaderTests.cs:6-96`
   - **Fix Design:** Delete `Parse(IReadOnlyDictionary<string, object?>)` and its 6 private helpers (`DictText`, `DictInt`, `DictLong`, `DictBool`, `AsObjInt`, `DictIds`, plus unused `using System.Globalization;`); migrate all rich/malformed/5 GB parsing tests in `DependencyGraphLoaderTests.cs` to production `Parse(JsonElement)`; add negative `DependencyGraphService.LoadAsync` tests (`UpstreamError`, `Cancelled`, null ctor guards, `ToOdooDirection` for `Children`/`Parents`/`Both`).
   - **Verification:** `dotnet test Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj -c Release` (`DependencyGraphLoaderTests`).
 
-- [ ] **F2.3 — Missing unit tests, replace brittle `File.ReadAllText` test, & fix `FullSmokeExtension` (`#7-L5`, Wave A)**
+- [x] **F2.3 — Missing unit tests, replace brittle `File.ReadAllText` test, & fix `FullSmokeExtension` (`#7-L5`, Wave A)** *(Completed & verified)*
   - **Files & Symbols:** `Src/HackPDM.Full.Presentation/Graph/GraphViewRules.cs`, `Src/HackPDM.Full/Graph/DependencyGraphViewModel.cs:816-825`, `Src/HackPDM.Full.Tests/Client/M3_2GraphLogicTests.cs:175-199`, new `Src/HackPDM.Full.Tests/Client/GraphActionAndSessionTests.cs`, `Src/HackPDM.Full.SmokeTests/FullSmokeExtension.cs:294-308`
   - **Fix Design:**
     1. Add `GraphActionAndSessionTests.cs` testing `GraphActionRules.CanShowInGraph` (empty, local/null/<=0 IDs, mixed) and `GraphSessionState` / `FileManagerState.GetGraphState()` (`TakePendingGraphRoots`, `MarkStale` preserving roots/direction/folder, `Reset` clearing all).
@@ -344,24 +347,23 @@ All six cross-cutting tensions discovered during plan verification are resolved 
 
 #### 5.3 Lite↔Full Boundary, SRP, Dead-Code & Style Cleanup
 
-- [ ] **F3.1 — `OdooFileTypeManagerViewModel` enriched DTO adoption & stale-scan handling (`#7-L3` / `#9-M4`, Wave B — requires `W3.5`; Decision D1 + Reconciliation #4)**
+- [x] **F3.1 — `OdooFileTypeManagerViewModel` enriched DTO adoption & stale-scan handling (`#7-L3` / `#9-M4`, Wave B — requires `W3.5`; Locked `D1 = Option B` + Reconciliation #4)** *(Completed & verified)*
   - **Files & Symbols:** `Src/HackPDM.Full/Settings/OdooFileTypeManagerViewModel.cs`, `Src/HackPDM.Full/Modules/FileTypeManagerModule.cs`, `Src/HackPDM.Full.Presentation/Settings/OdooFileTypeRules.cs`, `Src/HackPDM.Full.Tests/Client/M3_2OdooFileTypeLogicTests.cs`
   - **Fix Design:**
-    - Under **D1 Option A**: Wire `FileTypeManagerModule` to contribute the Full-only **"Unknown Local Extensions" vault scanner** tab + `ScanVaultCommand` into the Kernel read-only File Types & Ignore Filters viewer via `UiSlotKeys`, using `IPdmReadClient.GetLookupTablesAsync` + `GetSessionStatusAsync` exclusively.
-    - Under **D1 Option B**: Keep `OdooFileTypeManagerView` in Full, refactor `OdooFileTypeManagerViewModel` to use `IPdmReadClient.GetLookupTablesAsync` and `GetSessionStatusAsync` exclusively (eliminating all direct `OdooDefaults.Instance` / `HackDefaults.Instance` reads at `:95,136,167,184,243,301`).
-    - In both options: On successful `RefreshAsync` while `_hasScannedVault == true`, either re-run the local scan automatically against refreshed DTOs or mark `_hasScannedVault` stale with an explicit status banner (`"Server rules were refreshed — click Scan Vault again to re-evaluate unknown extensions."`).
+    - Under **Locked D1 = Option B**: Keep `OdooFileTypeManagerView` in Full, refactor `OdooFileTypeManagerViewModel` to use `IPdmReadClient.GetLookupTablesAsync` and `GetSessionStatusAsync` exclusively (eliminating all direct `OdooDefaults.Instance` / `HackDefaults.Instance` reads at `:95,136,167,184,243,301`).
+    - On successful `RefreshAsync` while `_hasScannedVault == true`, either re-run the local scan automatically against refreshed DTOs or mark `_hasScannedVault` stale with an explicit status banner (`"Server rules were refreshed — click Scan Vault again to re-evaluate unknown extensions."`).
   - **Deletions:** Remove obsolete `OdooSessionEpoch`, `CaptureEpoch`, `IsSameSession`, `IsStillValid`, `EvaluateRefresh`, `IsCompleteLookupCache`, `BuildRows(OdooLookupCache)`, and `ScanLocalUnknownExtensions(string?, OdooLookupCache?, ...)` from `OdooFileTypeRules.cs`.
   - **Verification:** Update `M3_2OdooFileTypeLogicTests.cs` for canonical `LookupTablesDto` + stale-scan invalidation.
 
-- [ ] **F3.2 — Move `ViewModelRules` into `AutomationBridge` & align adapter graph reference (`#7-L7`, Wave A + Reconciliation #1)**
+- [x] **F3.2 — Move `ViewModelRules` into `AutomationBridge` & align adapter graph reference (`#7-L7`, Wave A + Reconciliation #1)** *(Completed & verified)*
   - **Files & Symbols:** Move `Src/HackPDM.Full.Presentation/Automation/ViewModelRules.cs` -> `Src/Adapters/HackPDM.Adapters.AutomationBridge/ViewModelRules.cs` (namespace `HackPDM.Adapters.AutomationBridge`); update `ViewModelAutomation.cs:13` and `ViewModelDiscoveryPolicyTests.cs`; in `HackPDM.Adapters.AutomationBridge.csproj`, **remove** `<ProjectReference>` to `HackPDM.Full.Presentation` and **add** `<ProjectReference Include="..\..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />`; update `AGENTS.md` §2 table.
   - **Deletions:** `Src/HackPDM.Full.Presentation/Automation/ViewModelRules.cs` (and empty `Automation/` folder).
   - **Verification:** `HackPDM.Full.sln`, `HackPDM.Adapters.sln`, `AutomationBridge.Tests` (`ViewModelDiscoveryPolicyTests`), `AdapterParityArchitectureTests`.
 
-- [ ] **F3.3 — Remove silent `catch` blocks (`#7-L1`, Wave A)**
+- [x] **F3.3 — Remove silent `catch` blocks (`#7-L1`, Wave A)** *(Completed & verified)*
   - **Files & Symbols:** `Src/HackPDM.Full/Controls/TreeBranchGuides.cs:457` (narrow to `catch (ArgumentException)` or log unexpected via `HackLogger.Warn`), `Src/HackPDM.Full/Controls/SmoothScroll.cs:152,161` (log fallback via `HackLogger.Warn`, rate-limited/log-once).
 
-- [ ] **F3.4 — Purge dead / test-only production code (`#7-L2`, Wave A — `AGENTS.md` §5 & §6.4)**
+- [x] **F3.4 — Purge dead / test-only production code (`#7-L2`, Wave A — `AGENTS.md` §4, §5 & §6)** *(Completed & verified)*
   - **Exact Deletions:**
     1. `Src/HackPDM.Full.Graph/DependencyGraph.cs:160-206,239-284` (`Parse(IReadOnlyDictionary)` + 6 helpers — via `F2.2`).
     2. `Src/HackPDM.Full/Controls/TreeBranchGuides.cs:235-255` (`SaveShowLines`, `SetAllExpanded`).
@@ -371,12 +373,12 @@ All six cross-cutting tensions discovered during plan verification are resolved 
     6. `Src/HackPDM.Full.Presentation/Settings/OdooFileTypeRules.cs:77-79` (`IsStillValid` + `OdooLookupCache` overloads in `F3.1`).
     7. `Src/HackPDM.Full.Presentation/Themes/ThemeRules.cs:70-73` (unused `ResolveStartupDark` overload in `F1.3`).
 
-- [ ] **F3.5 — Guard `LinkRaster` against `scale <= 0` / non-finite (`#7-L6`, Wave A)**
+- [x] **F3.5 — Guard `LinkRaster` against `scale <= 0` / non-finite (`#7-L6`, Wave A)** *(Completed & verified)*
   - **Files & Symbols:** `Src/HackPDM.Full.Graph/LinkRaster.cs:60-68,229-230`
-  - **Fix Design:** Validate `!double.IsFinite(request.Scale) || request.Scale <= 0` -> throw `ArgumentOutOfRangeException` (`AGENTS.md` §6.3).
+  - **Fix Design:** Validate `!double.IsFinite(request.Scale) || request.Scale <= 0` -> throw `ArgumentOutOfRangeException` (`AGENTS.md` §3).
   - **Verification:** Add negative unit tests in `Src/HackPDM.Full.Tests/Core/LinkRasterTests.cs` for `0`, `-1`, `double.NaN`, `double.PositiveInfinity`.
 
-- [ ] **F3.6 — `.editorconfig` explicit-type (`var`) cleanup (`#7-L8`, Wave A)**
+- [x] **F3.6 — `.editorconfig` explicit-type (`var`) cleanup (`#7-L8`, Wave A)** *(Completed & verified)*
   - **Files & Lines:** `GraphFilter.cs:112,192`; `DependencyGraphViewModel.cs:559,629,649,658,684,820`; `FileTypeManagerModule.cs:37,38,41`; `NodeGraphView.cs:530,572,828`; `ThemeService.cs:310,315,345,360,374,388,414,452,476,715`; `OdooFileTypeManagerViewModel.cs:101,186,315,319,323`.
   - **Fix Design:** Replace remaining `var` declarations with explicit types per `.editorconfig:95-97`.
 
@@ -386,7 +388,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
 
 #### 6.1 Security & Policy Fixes
 
-- [ ] **A1.1 — `ui.screenshot` policy gate & safe `save_path` containment (`#10-H1` + Reconciliation #2)**
+- [x] **A1.1 — `ui.screenshot` policy gate & safe `save_path` containment (`#10-H1` + Reconciliation #2)** *(Completed & verified)*
   - **Repo:** `wyrmpdm-full`
   - **Files & Symbols:** `Src/Adapters/HackPDM.Adapters.AutomationBridge/UiAutomationCommands.cs:246,319-324,340-368`, `AutomationOptions.cs` (`ScreenshotDirectoryVariable = "HACKPDM_AUTOMATION_SCREENSHOT_DIR"`), `tests/e2e/harness/client_driver.py:_build_env`
   - **Fix Design:**
@@ -427,7 +429,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - **Fix Design:** Replace `StreamReader.ReadLineAsync` with leaf helper `BoundedUtf8LineReader` enforcing true `MaxLineBytes` UTF-8 bytes before buffering (sending `-32600` `"message too large"` and draining/closing cleanly on overflow); add `SemaphoreSlim` `_concurrencyGate` (`MaxConcurrentRequestsPerConnection = 16`, disposed in `finally`) returning immediate busy error when saturated.
   - **Verification:** `AutomationBridgeHardeningTests` (configurable internal `maxLineBytes` overflow test + >16 concurrent slow requests cap test).
 
-- [ ] **A1.7 — Constant-time SHA-256 token comparison in `AutomationBridgeServer` (`#10-L12`)**
+- [x] **A1.7 — Constant-time SHA-256 token comparison in `AutomationBridgeServer` (`#10-L12`)** *(Completed & verified)*
   - **Repo:** `wyrmpdm-full`
   - **Files & Symbols:** `Src/Adapters/HackPDM.Adapters.AutomationBridge/AutomationBridgeServer.cs:299-300`
   - **Fix Design:** Hash both supplied and expected tokens with `SHA256.HashData(Encoding.UTF8.GetBytes(...))` before `CryptographicOperations.FixedTimeEquals` (matching `McpHttpSecurityValidator.cs:106-108`) to avoid leaking token length.
@@ -435,14 +437,14 @@ All six cross-cutting tensions discovered during plan verification are resolved 
 
 #### 6.2 Functional & Boundary Fixes
 
-- [ ] **A2.1 — Fix `graph.load` in `AutomationBridge` to parse real Odoo `[[parent, child]]` array edges (`#10-H4` + Reconciliation #1)**
+- [x] **A2.1 — Fix `graph.load` in `AutomationBridge` to parse real Odoo `[[parent, child]]` array edges (`#10-H4` + Reconciliation #1)** *(Completed & verified)*
   - **Repo:** `wyrmpdm-full`
   - **Files & Symbols:** `Src/HackPDM.Full.Graph/DependencyGraph.cs` (host `ServerMaxDepth = 50`, `ServerMaxNodes = 2000`, re-exported by `GraphViewRules`), `Src/Adapters/HackPDM.Adapters.AutomationBridge/HackPDM.Adapters.AutomationBridge.csproj` (reference `HackPDM.Full.Graph` per Reconciliation #1), `Src/Adapters/HackPDM.Adapters.AutomationBridge/PdmAutomationCommands.Vault.cs:428-451,544-609`
   - **Fix Design:** Call `DependencyGraphLoader.Parse(reply)` directly from `PdmAutomationCommands.Vault.cs`; preserve fallback `Roots = parsed.Roots.Count > 0 ? parsed.Roots : entryIds`; return `{ parsed.Roots, parsed.Nodes, parsed.Edges, parsed.Truncated, ServerMaxDepth, ServerMaxNodes }`.
   - **Deletions:** Delete duplicated `ParseDependencyGraphJson` and its 4 private JSON helpers (`PdmAutomationCommands.Vault.cs:544-609`).
   - **Verification:** `CoreAutomationCommandsTests.GraphLoad_ParsesOdooTupleEdgesNodesRootsAndTruncation` with realistic Odoo `[[1,2],[2,3]]` payload.
 
-- [ ] **A2.2 — Remove `PdmAdapterHostBuilder` reflection escape (`#10-H5`; requires `W2.5` + Reconciliation #5)**
+- [x] **A2.2 — Remove `PdmAdapterHostBuilder` reflection escape (`#10-H5`; requires `W2.5` + Reconciliation #5)** *(Completed & verified)*
   - **Repo:** `wyrmpdm-full`
   - **Files & Symbols:** `Src/Adapters/HackPDM.Adapters.Common/PdmAdapterHostBuilder.cs:1-2,312,335-356`
   - **Fix Design:** Replace reflection invocation in `CreateDefaultWorkflowService` with direct call to `PdmWorkflowService.Create(localFiles: localFiles, operationLock: operationLock, sessionContext: session, eventStream: eventStream)`; delete unused `using System.Reflection;` and `using System.Runtime.ExceptionServices;`.
@@ -466,7 +468,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - **Fix Design:** In `ui.act`, after `Task.Delay(settle, token)` when `settle > 0`, re-run `UiInspector.Describe(fe, fe.XamlRoot?.Content)` on the UI thread (marking `"detached": true` if unloaded) before emitting `ui.acted` and returning. In `ui.wait_for`, capture `UiInspector.Describe(hits[0], ...)` atomically inside the `WaitUntilAsync` predicate to eliminate the TOCTOU race.
   - **Verification:** Unit tests in `AutomationBridge.Tests`.
 
-- [ ] **A2.6 — Low-severity adapter cleanups (`#10-L13` through `#10-L16`)**
+- [ ] **A2.6 — Low-severity adapter cleanups (`#10-L13` through `#10-L16`)** *(Partially complete: `#10-L13a` and `#10-L16f` completed & verified; `#10-L13b`–`#10-L16g` pending)*
   - **`#10-L13a` Dead enum:** Delete unused `OperationJobStatus.Pending` (`Src/Adapters/HackPDM.Adapters.Common/OperationJobRegistry.cs:11-19`).
   - **`#10-L13b` Progress eviction cursor:** Store `(long Seq, PdmProgressEvent Event)` with monotonic `_nextSeq++` in `OperationJobRegistry.cs:87,131-145,204-230` so `StreamProgressAsync(afterIndex)` never shifts on ring-buffer eviction.
   - **`#10-L14a` Unobserved `NotifyProgressAsync`:** Observe/swallow expected cancellation/disconnect faults in `McpToolExecutor.cs:479`.
@@ -489,7 +491,7 @@ All six cross-cutting tensions discovered during plan verification are resolved 
   - `Common/OperationJobRegistryTests.cs`: Monotonic eviction cursor test (`> maxProgressHistory` events).
   - `Mcp/McpAdapterTests.cs`: Real mid-flight `CancellationTokenSource` cancellation test; full **32-tool** dispatch smoke test through `InMemoryMcpHarness`; 9-op plan-digest `[Theory]`; real Kestrel loopback `UseMcpHttpSecurity` integration test (`401`/`403`/`WWW-Authenticate`/`200`); launch-option & validation tests (`--http` missing token, non-loopback `--bind`, unknown CLI flag, PascalCase args, `int64` overflow, denied resource filtering, invalid `?direction=`).
 
-- [ ] **A3.2 — `Src/Adapters/HackPDM.Adapters.AutomationBridge.Tests` additions**
+- [ ] **A3.2 — `Src/Adapters/HackPDM.Adapters.AutomationBridge.Tests` additions** *(Partially complete: `GraphLoad_ParsesOdooTupleEdgesNodesRootsAndTruncation`, `ui.screenshot` policy tests, and `Order2AutomationBridgeTests.cs:158` explicit `Assert.True` are done; remaining tests await `A1.2`/`A1.6`/`A2.3`–`A2.6`)*
   - `CoreAutomationCommandsTests.cs`: `GraphLoad_ParsesOdooTupleEdgesNodesRootsAndTruncation`; `RunOperationAsync_PropagatesPdmErrorsAsAutomationFailure`; `DirectoryEntryIds_IncludeDeletedTrue_ReturnsUnionOfActiveAndDeleted`; `SearchEntries_UnknownPropertyId_ReturnsInvalidArguments`; `FilesOpen_RequiresLoginForEntryId_AndEnforcesVaultContainment`; `EventsPollAndWait_AcceptInt64Sequence`.
   - New `UiAutomationPolicyTests.cs`: `UiScreenshot_SavePath_EnforcesReadOnly_NoDestructive_AndPathContainment`; `UiAndVmDispatch_AllowDestructiveFalse_AndDenied_FailClosed`; `OperationsCancelAndTogglePause_ReturnFalseWhenReporterUnavailable`; `DialogService_Respond_CorrelatesByDialogId_AndObservesUiTaskFaults`.
   - `AutomationBridgeHardeningTests.cs`: `OversizedLine_EnforcesTrueUtf8MaxLineBytes_BeforeBuffering`; `PerConnectionConcurrencyCap_RejectsExcessConcurrentRequests`; `Handshake_RejectsDifferentLengthTokens_ConstantTime`.
@@ -499,22 +501,22 @@ All six cross-cutting tensions discovered during plan verification are resolved 
 
 ### Phase 7: CI, Release, E2E & Documentation Fixes (`wyrmpdm-full`)
 
-- [ ] **C2A — Replace retired `macos-13` runner & fix `osx-arm64` platform flag (`#13-H2`)**
+- [x] **C2A — Replace retired `macos-13` runner & fix `osx-arm64` platform flag (`#13-H2`)** *(Completed across `wyrmpdm-full`, `deps/lite`, and `docs/RELEASING.md`)*
   - **Files:** `.github/workflows/desktop-release.yml:24-31,80-85`, `docs/RELEASING.md:87` *(Lite mirror in `W2.12`)*
   - **Fix Design:** Replace `macos-13` with `macos-15-intel` (or cross-publish `osx-x64` on `macos-14`); add matrix `platform` (`x64` for `linux-x64`/`osx-x64`, `ARM64` for `osx-arm64`) and pass `-p:Platform=${{ matrix.platform }}` at `:83`; update `docs/RELEASING.md:87`.
   - **Verification:** `workflow_dispatch` on `desktop-release.yml` verifying all 3 RIDs pass tests, publish, zero-adapter/asset audit, and upload `.tar.gz` + `.sha256`.
 
-- [ ] **C2B — Pin `.github/odoo-image.env` to real immutable GHCR `ci` digest (`#13-H3`)**
+- [ ] **C2B — Pin `.github/odoo-image.env` to real immutable GHCR `ci` digest (`#13-H3`)** *(Partially complete: fail-closed placeholder digest guards landed in `odoo-integration.yml` and `tests/e2e/harness/config.py`; pinning real immutable `CI_IMAGE_REF` awaits `W0.5`)*
   - **Files:** `.github/odoo-image.env:1`, `.github/workflows/odoo-integration.yml:73-77`, `tests/e2e/harness/config.py:18,45-47` *(Lite mirror in `W2.12`)*
   - **Fix Design:** Set `ODOO_IMAGE_REF` to Phase 0 `CI_IMAGE_REF` (`ghcr.io/moonxbears/wyrmpdm-odoo:16.0-<ver>-ci@sha256:<64-hex-digest>`); replace the silent `-ci` fallback on all-zero placeholder digest with an explicit error (`exit 1` / `ValueError`), keeping `HACKPDM_E2E_ODOO_IMAGE` env override for local dev.
   - **Verification:** `docker manifest inspect "$ODOO_IMAGE_REF"` succeeds; `odoo-integration.yml` pulls by immutable digest and runs `seed_smoke_data.py`.
 
-- [ ] **C3A — Replace obsolete `HACKPDM_CREDENTIAL_STORE=file` with `memory` (`#13-M4` + Reconciliation #6)**
+- [x] **C3A — Replace obsolete `HACKPDM_CREDENTIAL_STORE=file` with `memory` (`#13-M4` + Reconciliation #6)** *(Completed across `wyrmpdm-full`, `deps/lite`, `tests/e2e/`, and `docs/AUTOMATION.md`)*
   - **Files:** `.github/workflows/odoo-integration.yml:143`, `tests/e2e/README.md:96,137` *(Lite mirror in `W2.12`)*
   - **Fix Design:** Change `HACKPDM_CREDENTIAL_STORE` from `file` to `memory` (matching `CrossPlatformCredentialManager.cs:23` and `tests/e2e/harness/client_driver.py:685`).
   - **Verification:** Zero matches for `HACKPDM_CREDENTIAL_STORE.*file` across `.github/workflows/*.yml` and `tests/e2e/README.md`.
 
-- [ ] **C3B — Fail-closed `self_check.docker_hygiene` & document Linux-only client E2E (`#13-M5`)**
+- [x] **C3B — Fail-closed `self_check.docker_hygiene` & document Linux-only client E2E (`#13-M5`)** *(Completed in `wyrmpdm-full` and `deps/odoo` mirror)*
   - **Files:** `tests/e2e/run_e2e.py:96-114,357-366`, `tests/e2e/README.md:14-19`
   - **Fix Design:**
     1. In `_docker_lines` (`run_e2e.py:96-98`), check `proc.returncode != 0` and raise `RuntimeError(...)` so `self_check.docker_hygiene` fails closed when Docker daemon is unreachable instead of returning a false-positive `PASSED`.
@@ -522,12 +524,12 @@ All six cross-cutting tensions discovered during plan verification are resolved 
     3. Update `tests/e2e/README.md:14-19` to clearly state that the client E2E harness requires **Linux (or WSL2 with Xvfb/X11)** (`AF_UNIX`, `xvfb-run`/`DISPLAY`, `wmctrl`, `xprop`, POSIX process groups). *(Windows Named Pipe UI E2E is intentionally deferred — Windows Named Pipe security/protocol is covered by the 110-test `AutomationBridge.Tests` suite, while CI E2E runs on `ubuntu-latest`.)*
   - **Verification:** With Docker stopped, `python tests/e2e/run_e2e.py --suite self-check` reports `self_check.docker_hygiene` as `FAILED`; on Linux/WSL2 with Docker + Xvfb, all 6 `self-check` steps pass.
 
-- [ ] **C3C — Docs, `PRI257` warning, & `BannedSymbols` link consistency (`#13-L7`, `#13-L8`)**
+- [ ] **C3C — Docs, `PRI257` warning, & `BannedSymbols` link consistency (`#13-L7`, `#13-L8`)** *(Partially complete: items 1, 2 [0 warnings verified], and 4 are done; item 3 removing dead `$(LiteRepoRoot)\BannedSymbols.txt` fallback in `HackPDM.Full.csproj:115-116` remains pending)*
   - **Files:**
-    1. `README.md:86`: Change `` `deps/odoo/` — Read-only reference submodule `` -> `` `deps/odoo/` — Optional local gitignored checkout of `moonxbears/wyrmpdm-odoo` (not a git submodule) `` (matches `.gitmodules`, `.gitignore:418`, `AGENTS.md:10`).
-    2. `Src/HackPDM.Full/HackPDM.Full.csproj:13-34`: Add `<DefaultLanguage>en-US</DefaultLanguage>` to eliminate `PRI257` warning on solution-level Windows Release build (`Package.appxmanifest:29` `<Resource Language="x-generate"/>`).
-    3. `Src/HackPDM.Full/HackPDM.Full.csproj:115-116`: Standardize `<AdditionalFiles Include="..\..\BannedSymbols.Full.txt" Link="BannedSymbols.Full.txt" />` (removing dead fallback to `$(LiteRepoRoot)\BannedSymbols.txt`).
-    4. `tests/e2e/client/test_scenarios_tier4.py:1`: Replace stale `(TEST_INFRA.md § 3.4)` docstring with `(tests/e2e/README.md)`.
+    1. `README.md:86`: Change `` `deps/odoo/` — Read-only reference submodule `` -> `` `deps/odoo/` — Optional local gitignored checkout of `moonxbears/wyrmpdm-odoo` (not a git submodule) `` (matches `.gitmodules`, `.gitignore:418`, `AGENTS.md` §1). *(Done)*
+    2. `Src/HackPDM.Full/HackPDM.Full.csproj:13-34`: Add `<DefaultLanguage>en-US</DefaultLanguage>` to eliminate `PRI257` warning on solution-level Windows Release build (`Package.appxmanifest:29` `<Resource Language="x-generate"/>`). *(Done)*
+    3. `Src/HackPDM.Full/HackPDM.Full.csproj:115-116`: Standardize `<AdditionalFiles Include="..\..\BannedSymbols.Full.txt" Link="BannedSymbols.Full.txt" />` (removing dead fallback to `$(LiteRepoRoot)\BannedSymbols.txt`). *(Pending)*
+    4. `tests/e2e/client/test_scenarios_tier4.py:1`: Replace stale `(TEST_INFRA.md § 3.4)` docstring with `(tests/e2e/README.md)`. *(Done)*
   - **Verification:** `dotnet build HackPDM.Full.sln -c Release` finishes with **0 Warning(s), 0 Error(s)**.
 
 ---

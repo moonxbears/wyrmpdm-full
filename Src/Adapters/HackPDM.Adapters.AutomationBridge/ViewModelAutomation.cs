@@ -10,7 +10,6 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 
 using HackPDM.Core.Odoo;
-using HackPDM.Full.Presentation.Automation;
 using HackPDM.Presentation.Contracts;
 
 using Microsoft.UI.Xaml;
@@ -54,18 +53,15 @@ internal static class ViewModelAutomation
 			found.Add( new LiveViewModel( n == 1 ? baseKey : $"{baseKey}#{n}", vm, page, windowId ) );
 		}
 
-		foreach( var (windowId, _, root) in UiInspector.Roots( null ) )
-		{
-			foreach( FrameworkElement fe in UiInspector.Walk( root, childrenOf: ViewContainerChildren ) )
-			{
+		foreach( (int windowId, _, UIElement root) in UiInspector.Roots( null ) ) {
+			foreach( FrameworkElement fe in UiInspector.Walk( root, childrenOf: ViewContainerChildren ) ) {
 				if( ViewModelRules.GetViewModelProperty( fe.GetType() ) is { } prop
 					&& AutomationSafe.TryGet( () => prop.GetValue( fe ) ) is INotifyPropertyChanged vm )
 					Add( vm, fe.GetType().Name, windowId );
 			}
 		}
 
-		if( _services is { } sp )
-		{
+		if( _services is { } sp ) {
 			TryAddServiceVm( sp, "HackPDM.Status.StatusDialogViewModel", Add );
 			TryAddServiceVm( sp, "HackPDM.Search.SearchOdooViewModel", Add );
 		}
@@ -91,8 +87,7 @@ internal static class ViewModelAutomation
 	private static IEnumerable<DependencyObject> ViewContainerChildren( DependencyObject node )
 		=> ViewModelRules.ShouldSkipSubtreeByTypeHierarchy( node.GetType() )
 			? []
-			: node switch
-			{
+			: node switch {
 				Frame f => f.Content is DependencyObject d ? [ d ] : [],
 				ScrollViewer sv => sv.Content is DependencyObject d ? [ d ] : [],
 				ContentPresenter cp => cp.Content is DependencyObject d ? [ d ] : [],
@@ -113,19 +108,16 @@ internal static class ViewModelAutomation
 	public static JsonObject Describe( LiveViewModel vm, bool includeValues )
 	{
 		Type type = vm.Instance.GetType();
-		return new JsonObject
-		{
+		return new JsonObject {
 			[ "key" ] = vm.Key,
 			[ "type" ] = type.FullName,
 			[ "page" ] = vm.Page,
 			[ "windowId" ] = vm.WindowId,
 			[ "commands" ] = DescribeCommands( vm.Instance ),
 			[ "properties" ] = DescribeProperties( vm.Instance, type, includeValues ),
-			[ "methods" ] = AutomationValueSerializer.ToJsonArray( PublicMethods( type ).Select( static m => (JsonNode)new JsonObject
-			{
+			[ "methods" ] = AutomationValueSerializer.ToJsonArray( PublicMethods( type ).Select( static m => ( JsonNode )new JsonObject {
 				[ "name" ] = m.Name,
-				[ "parameters" ] = AutomationValueSerializer.ToJsonArray( m.GetParameters().Select( static a => (JsonNode)new JsonObject
-				{
+				[ "parameters" ] = AutomationValueSerializer.ToJsonArray( m.GetParameters().Select( static a => ( JsonNode )new JsonObject {
 					[ "name" ] = a.Name,
 					[ "type" ] = FriendlyName( a.ParameterType ),
 					[ "optional" ] = a.IsOptional,
@@ -141,8 +133,7 @@ internal static class ViewModelAutomation
 	internal static JsonObject ReadScalarValues( LiveViewModel vm )
 	{
 		JsonObject props = [];
-		foreach( PropertyInfo p in InspectableProperties( vm.Instance.GetType() ) )
-		{
+		foreach( PropertyInfo p in InspectableProperties( vm.Instance.GetType() ) ) {
 			object? value = AutomationSafe.TryGet( () => p.GetValue( vm.Instance ) );
 			if( value is not ICollection && AutomationValueSerializer.ToNode( value, PropertyLimits ) is { } node )
 				props[ p.Name ] = node;
@@ -152,56 +143,49 @@ internal static class ViewModelAutomation
 
 	private static IEnumerable<(string Name, ICommand Command)> LiveCommands( object instance )
 	{
-		foreach( PropertyInfo p in CommandProperties( instance.GetType() ) )
-		{
+		foreach( PropertyInfo p in CommandProperties( instance.GetType() ) ) {
 			if( AutomationSafe.TryGet( () => p.GetValue( instance ) as ICommand ) is { } cmd )
 				yield return (p.Name, cmd);
 		}
 	}
 
 	private static JsonArray DescribeCommands( object instance )
-		=> AutomationValueSerializer.ToJsonArray( LiveCommands( instance ).Select( static item =>
-		{
+		=> AutomationValueSerializer.ToJsonArray( LiveCommands( instance ).Select( static item => {
 			JsonObject c = new() { [ "name" ] = item.Name };
 			if( ParameterTypeOf( item.Command ) is { } paramType )
 				c[ "parameterType" ] = paramType.Name;
 			else
 				c[ "canExecute" ] = AutomationSafe.TryGet( () => item.Command.CanExecute( null ) );
-			if( item.Command is IAsyncRelayCommand asyncCmd )
-			{
+			if( item.Command is IAsyncRelayCommand asyncCmd ) {
 				c[ "async" ] = true;
 				c[ "isRunning" ] = asyncCmd.IsRunning;
 			}
-			return (JsonNode)c;
+			return ( JsonNode )c;
 		} ) );
 
 	private static JsonArray DescribeProperties( object instance, Type type, bool includeValues )
-		=> AutomationValueSerializer.ToJsonArray( InspectableProperties( type ).Select( p =>
-		{
+		=> AutomationValueSerializer.ToJsonArray( InspectableProperties( type ).Select( p => {
 			JsonObject json = new()
 			{
 				[ "name" ] = p.Name,
 				[ "type" ] = FriendlyName( p.PropertyType ),
 				[ "writable" ] = p.SetMethod is { IsPublic: true },
 			};
-			if( includeValues )
-			{
+			if( includeValues ) {
 				object? value = AutomationSafe.TryGet( () => p.GetValue( instance ) );
 				if( value is ICollection col )
 					json[ "count" ] = col.Count;
 				else
 					json[ "value" ] = AutomationValueSerializer.ToNode( value, PropertyLimits );
 			}
-			return (JsonNode)json;
+			return ( JsonNode )json;
 		} ) );
 
 	public static JsonNode? ReadProperty( LiveViewModel vm, string name, int maxItems, int offset )
 	{
 		object? value = FindProperty( vm, name ).GetValue( vm.Instance );
-		if( value is IEnumerable items and not string and not IDictionary )
-		{
-			return new JsonObject
-			{
+		if( value is IEnumerable items and not string and not IDictionary ) {
+			return new JsonObject {
 				[ "total" ] = value is ICollection col ? col.Count : null,
 				[ "offset" ] = offset,
 				[ "items" ] = AutomationValueSerializer.ToNode(
@@ -230,13 +214,11 @@ internal static class ViewModelAutomation
 		if( !command.CanExecute( arg ) )
 			throw AutomationException.Busy( $"'{p.Name}' cannot execute right now (disabled, already running, or nothing selected)" );
 
-		if( command is IAsyncRelayCommand asyncCommand )
-		{
+		if( command is IAsyncRelayCommand asyncCommand ) {
 			Task running = asyncCommand.ExecuteAsync( arg );
 			if( wait )
 				await running;
-			return new
-			{
+			return new {
 				command = p.Name,
 				completed = running.IsCompleted,
 				faulted = running.IsFaulted,
@@ -253,8 +235,7 @@ internal static class ViewModelAutomation
 		if( p.SetMethod is not { IsPublic: true } )
 			throw AutomationException.Invalid( $"'{vm.Key}.{p.Name}' is read-only" );
 		p.SetValue( vm.Instance, ConvertArgument( vm, value, p.PropertyType, p.Name ) );
-		return new
-		{
+		return new {
 			property = p.Name,
 			value = AutomationValueSerializer.ToNode(
 				AutomationSafe.TryGet( () => p.GetValue( vm.Instance ) ), AutomationValueSerializer.SnapshotLimits.Shallow ),
@@ -282,17 +263,13 @@ internal static class ViewModelAutomation
 			?? throw AutomationException.Invalid( $"no overload of '{name}' takes {supplied} argument(s)" );
 
 		object? result;
-		try
-		{
+		try {
 			result = method.Invoke( vm.Instance, BindMethodArguments( vm, method.GetParameters(), args ) );
-		}
-		catch( TargetInvocationException tie ) when( tie.InnerException is not null )
-		{
+		} catch( TargetInvocationException tie ) when( tie.InnerException is not null ) {
 			ExceptionDispatchInfo.Capture( tie.InnerException ).Throw();
 			throw;
 		}
-		if( result is Task task )
-		{
+		if( result is Task task ) {
 			await task;
 			Type t = task.GetType();
 			result = t.IsGenericType && t.GetProperty( "Result" ) is { } rp && rp.PropertyType.Name != "VoidTaskResult"
@@ -305,8 +282,7 @@ internal static class ViewModelAutomation
 	private static object?[] BindMethodArguments( LiveViewModel vm, ParameterInfo[] parameters, JsonElement args )
 	{
 		object?[] values = new object?[ parameters.Length ];
-		for( int i = 0; i < parameters.Length; i++ )
-		{
+		for( int i = 0; i < parameters.Length; i++ ) {
 			ParameterInfo param = parameters[ i ];
 			JsonElement raw = args.ValueKind switch
 			{
@@ -327,8 +303,7 @@ internal static class ViewModelAutomation
 	public static object? ConvertArgument( LiveViewModel vm, JsonElement value, Type target, string what )
 	{
 		Type underlying = Nullable.GetUnderlyingType( target ) ?? target;
-		try
-		{
+		try {
 			if( AutomationValueSerializer.IsScalar( underlying )
 				|| underlying == typeof( object )
 				|| value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined )
@@ -336,11 +311,9 @@ internal static class ViewModelAutomation
 
 			if( value.ValueKind == JsonValueKind.Array
 				&& ElementTypeOf( underlying ) is { } elem
-				&& !AutomationValueSerializer.IsScalar( elem ) )
-			{
+				&& !AutomationValueSerializer.IsScalar( elem ) ) {
 				IList list = (IList)Activator.CreateInstance( typeof( List<> ).MakeGenericType( elem ) )!;
-				foreach( JsonElement item in value.EnumerateArray() )
-				{
+				foreach( JsonElement item in value.EnumerateArray() ) {
 					list.Add( ResolveItemOrNull( vm, item, elem )
 						?? throw AutomationException.NotFound( $"no {elem.Name} matching {item.GetRawText()} in {vm.Key}'s lists (for '{what}')" ) );
 				}
@@ -351,22 +324,17 @@ internal static class ViewModelAutomation
 				return array;
 			}
 			return ResolveItemOrNull( vm, value, underlying ) ?? AutomationValueSerializer.ConvertTo( value, target );
-		}
-		catch( AutomationException )
-		{
+		} catch( AutomationException ) {
 			throw;
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			throw AutomationException.Invalid( $"'{what}' could not be converted to {FriendlyName( target )}: {ex.Message}" );
 		}
 	}
 
 	private static object? ResolveItemOrNull( LiveViewModel vm, JsonElement value, Type target )
 	{
-		(int? id, string? name) = value.ValueKind switch
-		{
-			JsonValueKind.Number when value.TryGetInt32( out int n ) => ((int?)n, (string?)null),
+		(int? id, string? name) = value.ValueKind switch {
+			JsonValueKind.Number when value.TryGetInt32( out int n ) => (( int? )n, ( string? )null),
 			JsonValueKind.String => (null, value.GetString()),
 			JsonValueKind.Object => (
 				value.TryGetProperty( "id", out JsonElement i ) && i.TryGetInt32( out int ii ) ? ii : null,
@@ -376,13 +344,11 @@ internal static class ViewModelAutomation
 		if( id is null && name is null )
 			return null;
 
-		foreach( PropertyInfo p in AutomationValueSerializer.PropertiesOf( vm.Instance.GetType() ) )
-		{
+		foreach( PropertyInfo p in AutomationValueSerializer.PropertiesOf( vm.Instance.GetType() ) ) {
 			if( !typeof( IEnumerable ).IsAssignableFrom( p.PropertyType ) || p.PropertyType == typeof( string )
 				|| AutomationSafe.TryGet( () => p.GetValue( vm.Instance ) ) is not IEnumerable items )
 				continue;
-			foreach( object? item in items )
-			{
+			foreach( object? item in items ) {
 				if( item is null || !target.IsInstanceOfType( item ) )
 					continue;
 				if( ( id is int wantedId && IdOf( item ) == wantedId )
@@ -397,7 +363,7 @@ internal static class ViewModelAutomation
 		=> IdPropertyNames
 			.Select( prop => item.GetType().GetProperty( prop ) is { } p
 				&& AutomationSafe.TryGet( () => p.GetValue( item ) ) is int i
-				? (int?)i
+				? ( int? )i
 				: null )
 			.FirstOrDefault( static i => i.HasValue );
 
@@ -407,9 +373,11 @@ internal static class ViewModelAutomation
 			: item.ToString();
 
 	private static Type? ElementTypeOf( Type type )
-		=> type.IsArray ? type.GetElementType()
-			: type.IsGenericType && type.GetGenericArguments() is [ var single ] && typeof( IEnumerable ).IsAssignableFrom( type ) ? single
+	{
+		return type.IsArray ? type.GetElementType()
+			: type.IsGenericType && type.GetGenericArguments() is [ Type single ] && typeof( IEnumerable ).IsAssignableFrom( type ) ? single
 			: null;
+	}
 
 	internal static IEnumerable<PropertyInfo> CommandProperties( Type type )
 		=> type.GetProperties( BindingFlags.Public | BindingFlags.Instance )

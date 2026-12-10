@@ -2,7 +2,7 @@
 
 **Open-source, local-first Product Data Management (PDM) desktop client for CAD & Odoo — Full edition.**
 
-**HackPDM** (`wyrmpdm-full`) builds on [`wyrmpdm` (`wyrmpdm-lite` branch)](https://github.com/moonxbears/wyrmpdm/tree/wyrmpdm-lite) (consumed via the read-only `deps/lite` submodule) to deliver the full desktop experience (**WinUI 3** on Windows; **Uno Platform Skia Desktop** on Windows, Linux, and macOS), interactive dependency graph, Material 3 theme editor, accessibility & typography controls, Picture-in-Picture previews, and opt-in automation & protocol adapters (`Src/Adapters/`).
+**HackPDM** (`wyrmpdm-full`) builds on [`wyrmpdm` (`wyrmpdm-lite` branch)](https://github.com/moonxbears/wyrmpdm/tree/wyrmpdm-lite) (consumed via the `deps/lite` submodule) to deliver the full desktop experience (**WinUI 3** on Windows; **Uno Platform Skia Desktop** on Windows, Linux, and macOS), interactive dependency graph, Material 3 theme editor, accessibility & typography controls, Picture-in-Picture previews, and opt-in automation & protocol adapters (`Src/Adapters/`).
 
 ---
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | **Lite Kernel & Client** | [`wyrmpdm` (`wyrmpdm-lite`)](https://github.com/moonxbears/wyrmpdm/tree/wyrmpdm-lite) (`deps/lite/`) | Sealed core engine (`HackPDM.Core`, `HackPDM.Presentation`, `HackPDM.UI.Kernel`) and adapter-free `HackPDM.Lite` desktop head. |
 | **Full Desktop Edition** | `wyrmpdm-full` (`Src/HackPDM.Full*`) | Full desktop shell (`HackAppHost` + `KernelModule` + `FullEditionModule`, `GraphFeatureModule`, `FileTypeManagerModule`), interactive dependency graph, Material 3 theming, and read-only local extension scanner. |
-| **Adapters & SDK** | `wyrmpdm-full` (`Src/Adapters/`, `HackPDM.Adapters.sln`) | Opt-in in-process `AutomationBridge` (`-p:EnableAutomationAdapter=true`) plus standalone SDK (`WyrmPdmClient`), REST, gRPC, GraphQL, and MCP adapter hosts. |
-| **Odoo Server Addon** | [`wyrmpdm-odoo`](https://github.com/moonxbears/wyrmpdm-odoo) (`deps/odoo/`) | Odoo 16 `hackpdm` addon (`addons/hackpdm/`), PostgreSQL/filestore models, RBAC guards, deployment scripts, and release publisher (`deploy/publish_client_release.py`). |
+| **Adapters & SDK** | `wyrmpdm-full` (`Src/Adapters/`, `HackPDM.Adapters.sln`) | Shared `Common` host/policy layer, in-process `.NET` SDK (`Api` / `WyrmPdmClient`), `Mcp` server, and opt-in in-process `AutomationBridge` (`-p:EnableAutomationAdapter=true`). (`Rest`, `Grpc`, and `GraphQl` adapters are deferred for future implementation.) |
+| **Odoo Server Addon** | [`wyrmpdm-odoo`](https://github.com/moonxbears/wyrmpdm-odoo) (optional local gitignored `deps/odoo/`) | Odoo 16 `hackpdm` addon (`addons/hackpdm/`), PostgreSQL/filestore models, RBAC guards, deployment scripts, and release publisher (`deploy/publish_client_release.py`). |
 
 ---
 
@@ -52,7 +52,10 @@ Download the latest release from [GitHub Releases](https://github.com/moonxbears
 
 ```bash
 git clone --recurse-submodules https://github.com/moonxbears/wyrmpdm-full.git
+git config core.hooksPath .githooks
 ```
+
+Coordinated cross-repo edits across `deps/lite` and `wyrmpdm-full` are supported while preserving strict upward-only dependency flow (`wyrmpdm-odoo -> wyrmpdm-lite -> wyrmpdm-full`) and zero `HackPDM.Full*` knowledge in `deps/lite`. Always push `deps/lite` to `origin/wyrmpdm-lite` before pushing `wyrmpdm-full` (enforced by `.githooks/pre-push`; on Windows, use `scripts/push-all.ps1`).
 
 ### 3. Build, Run & Test from Source
 
@@ -82,15 +85,15 @@ dotnet test Src/Adapters/HackPDM.Adapters.AutomationBridge.Tests/HackPDM.Adapter
 
 ## Repository Structure
 
-- `deps/lite/` — Read-only git submodule pointing to `moonxbears/wyrmpdm` (`wyrmpdm-lite` branch, never patched in-place).
-- `deps/odoo/` — Read-only reference submodule pointing to `moonxbears/wyrmpdm-odoo`.
+- `deps/lite/` — Git submodule pointing to `moonxbears/wyrmpdm` (`wyrmpdm-lite` branch). Coordinated cross-repo edits are permitted while preserving strict upward-only dependency flow and zero `HackPDM.Full*` knowledge in `deps/lite`; always push `deps/lite` to `origin/wyrmpdm-lite` before `wyrmpdm-full` (via `.githooks/pre-push` or `scripts/push-all.ps1`).
+- `deps/odoo/` — Optional local gitignored checkout of `moonxbears/wyrmpdm-odoo` (not a git submodule; commit and push separately when modified).
 - `Src/HackPDM.Full.Graph/` — Pure `.NET 10` dependency graph layout, rasterizer, and `IOdooReadOnlyGateway` loader.
 - `Src/HackPDM.Full.Theming/` — Pure `.NET 10` Material 3 role palette & theme presets.
 - `Src/HackPDM.Full.Presentation/` — Pure `.NET 10` Full presentation rules & view-models.
 - `Src/HackPDM.Full/` — Uno.Sdk desktop executable head (`HackPDM`), importing `deps/lite/Src/HackPDM.UI.Kernel/HackPDM.UI.Kernel.projitems`.
 - `Src/HackPDM.Full.SmokeTests/` — Full smoke test steps (`-p:EnableSmokeTests=true`).
 - `Src/HackPDM.Full.Tests/` — Full unit tests & `FullParityArchitectureTests`.
-- `Src/Adapters/` — Opt-in automation & protocol adapters (`HackPDM.Adapters.sln`): `Api` (`WyrmPdmClient`), `Common`, `AutomationBridge`, `Rest`, `Grpc`, `GraphQl`, and `Mcp`.
+- `Src/Adapters/` — Opt-in automation & protocol adapters (`HackPDM.Adapters.sln`): `Common`, `Api` (`WyrmPdmClient`), `Mcp`, and `AutomationBridge` (`Rest`, `Grpc`, and `GraphQl` are deferred for future implementation).
 - `tests/e2e/` — Opaque-box Python E2E harness (`-p:EnableAutomationAdapter=true`; see [`tests/e2e/README.md`](tests/e2e/README.md)).
 - `docs/AUTOMATION.md` — AutomationBridge protocol, environment variables, safety gates, E2E harness, and protocol adapters.
 - `docs/RELEASING.md` — Lockstep Lite/Full release sequencing, CI audits, Windows Inno Setup & Unix `.tar.gz` packaging, and Odoo rollout.

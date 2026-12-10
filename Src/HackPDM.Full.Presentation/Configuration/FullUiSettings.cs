@@ -24,9 +24,9 @@ public static class FullWindowPresetKeys
 
 	internal static void EnsurePresets( Dictionary<string, WindowConfigData> presets )
 	{
-		presets.TryAdd( DependencyGraph, new() { Title = "Dependency Graph", PositionAndSize = ( 0, 0, 1480, 880 ), IsMaximized = true } );
-		presets.TryAdd( OdooFileTypeManagerView, new() { Title = "File Types & Filters", PositionAndSize = ( 0, 0, 960, 660 ) } );
-		presets.TryAdd( PipWindow, new() { Title = "Preview", PositionAndSize = ( 0, 0, 420, 320 ) } );
+		presets.TryAdd( DependencyGraph, new() { Title = "Dependency Graph", PositionAndSize = (0, 0, 1480, 880), IsMaximized = true } );
+		presets.TryAdd( OdooFileTypeManagerView, new() { Title = "File Types & Filters", PositionAndSize = (0, 0, 960, 660) } );
+		presets.TryAdd( PipWindow, new() { Title = "Preview", PositionAndSize = (0, 0, 420, 320) } );
 	}
 }
 
@@ -78,14 +78,12 @@ public sealed class AccessibilitySettings
 	/// <summary>Taller rows in the folder tree, entry lists and tables (<see cref="ComfortableRowExtra"/> more each).</summary>
 	public bool ComfortableRowSpacing { get; set; }
 
-	public UiFontFamily FontFamily
-	{
+	public UiFontFamily FontFamily {
 		get;
 		set => field = EnumPresets.ValidOr( value, UiFontFamily.Inter );
 	} = UiFontFamily.Inter;
 
-	public TextSize TextSize
-	{
+	public TextSize TextSize {
 		get;
 		set => field = EnumPresets.ValidOr( value, TextSize.Medium );
 	} = TextSize.Medium;
@@ -97,43 +95,30 @@ public sealed class AccessibilitySettings
 	public double? CellPadX { get; set => field = ClampOpt( value, MinCellPadX, MaxCellPadX ); }
 	public double? Tracking { get; set => field = ClampOpt( value, MinTracking, MaxTracking ); }
 
-	public static TypographyPreset PresetFor( TextSize size ) => size switch
-	{
+	public static TypographyPreset PresetFor( TextSize size ) => size switch {
 		TextSize.ExtraSmall => new( MinListFont, MinChromeFont, MinRowHeight, MinTreeRowHeight, MinCellPadX, 0.015 ),
-		TextSize.Small      => new( 11.0, 11.5, 24, 22, 4, 0.005 ),
-		TextSize.Large      => new( 16.0, 16.0, 43, 38, 9, 0.0 ),
+		TextSize.Small => new( 11.0, 11.5, 24, 22, 4, 0.005 ),
+		TextSize.Large => new( 16.0, 16.0, 43, 38, 9, 0.0 ),
 		TextSize.ExtraLarge => new( MaxListFont, MaxChromeFont, MaxRowHeight, MaxTreeRowHeight, MaxCellPadX, 0.0 ),
-		_                   => new( DefaultListFont, DefaultChromeFont, DefaultRowHeight, DefaultTreeRowHeight, 6, 0.0 ),
+		_ => new( DefaultListFont, DefaultChromeFont, DefaultRowHeight, DefaultTreeRowHeight, 6, 0.0 ),
 	};
-
-	public static double TextScaleFor( TextSize size ) => size switch
-	{
-		TextSize.Large => 1.25,
-		TextSize.ExtraLarge => 1.5,
-		_ => 1.0,
-	};
-
-	public static double ListFontDeltaFor( TextSize size ) => PresetFor( size ).ListFont - DefaultListFont;
-
-	public static double RowScaleFor( TextSize size ) => PresetFor( size ).RowHeight / DefaultRowHeight;
 
 	public void ApplyPreset( TextSize size )
 	{
-		TextSize = size;
-		ListFontSize = ChromeFontSize = RowHeightOverride = TreeRowHeight = CellPadX = Tracking = null;
+		this.TextSize = size;
+		this.ListFontSize = this.ChromeFontSize = this.RowHeightOverride = this.TreeRowHeight = this.CellPadX = this.Tracking = null;
 	}
 
-	[JsonIgnore] public double TextScale => TextScaleFor( TextSize );
-	[JsonIgnore] public double ListFontDelta => EffectiveListFontSize - DefaultListFont;
-	[JsonIgnore] public double EffectiveListFontSize => ListFontSize ?? PresetFor( TextSize ).ListFont;
+	[JsonIgnore] public double EffectiveListFontSize => this.ListFontSize ?? PresetFor( this.TextSize ).ListFont;
 	[JsonIgnore] public double EffectiveChromeFontSize => ChromeFontSize ?? PresetFor( TextSize ).ChromeFont;
 	[JsonIgnore] public double EffectiveRowHeight => RowHeightOverride ?? PresetFor( TextSize ).RowHeight;
 	[JsonIgnore] public double EffectiveTreeRowHeight => TreeRowHeight ?? PresetFor( TextSize ).TreeRowHeight;
 	[JsonIgnore] public double EffectiveCellPadX => CellPadX ?? PresetFor( TextSize ).CellPadX;
 	[JsonIgnore] public double EffectiveTracking => Tracking ?? PresetFor( TextSize ).Tracking;
-	[JsonIgnore] public int CharacterSpacing => (int)Math.Round( EffectiveTracking * 1000.0 );
+	[JsonIgnore] public int CharacterSpacing => ( int )Math.Round( EffectiveTracking * 1000.0 );
 	[JsonIgnore] public double ColumnScale => Math.Clamp( EffectiveListFontSize / DefaultListFont, 0.72, 1.35 );
-	[JsonIgnore] public bool HasCustomOverrides
+	[JsonIgnore]
+	public bool HasCustomOverrides
 		=> ListFontSize is not null || ChromeFontSize is not null || RowHeightOverride is not null
 		|| TreeRowHeight is not null || CellPadX is not null || Tracking is not null;
 
@@ -193,8 +178,7 @@ public static class FullUiConfigExtensions
 		{
 			if( Theme is not null )
 				owner.SetExtensionSection( ThemeSectionKey, Theme, FullUiConfigJsonContext.Default.ThemeSettings );
-			if( Accessibility is not null )
-			{
+			if( Accessibility is not null ) {
 				owner.Display.HighContrastText = Accessibility.HighContrastText;
 				owner.Display.ComfortableRowSpacing = Accessibility.ComfortableRowSpacing;
 				owner.SetExtensionSection( AccessibilitySectionKey, Accessibility, FullUiConfigJsonContext.Default.AccessibilitySettings );
@@ -261,8 +245,7 @@ public static class FullUiConfigExtensions
 
 		bool hasSaved = config.ExtensionData?.ContainsKey( AccessibilitySectionKey ) == true;
 		AccessibilitySettings acc = config.GetExtensionSection( AccessibilitySectionKey, FullUiConfigJsonContext.Default.AccessibilitySettings );
-		if( !hasSaved )
-		{
+		if( !hasSaved ) {
 			acc.HighContrastText = config.Display.HighContrastText;
 			acc.ComfortableRowSpacing = config.Display.ComfortableRowSpacing;
 		}
@@ -291,8 +274,7 @@ public static class FullUiConfigExtensions
 			return attachment.Graph;
 
 		GraphWorkspaceLayoutSettings graph = new();
-		if( layout.ExtensionData is { } ext )
-		{
+		if( layout.ExtensionData is { } ext ) {
 			if( TryReadBool( ext, nameof( GraphWorkspaceLayoutSettings.ShowGraphFoldersPane ), out bool showFolders ) )
 				graph.ShowGraphFoldersPane = showFolders;
 			if( TryReadBool( ext, nameof( GraphWorkspaceLayoutSettings.ShowGraphFilesPane ), out bool showFiles ) )
@@ -315,8 +297,7 @@ public static class FullUiConfigExtensions
 
 	private static bool TryReadBool( Dictionary<string, JsonElement> ext, string key, out bool value )
 	{
-		if( ext.TryGetValue( key, out JsonElement el ) && ( el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False ) )
-		{
+		if( ext.TryGetValue( key, out JsonElement el ) && ( el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False ) ) {
 			value = el.GetBoolean();
 			return true;
 		}

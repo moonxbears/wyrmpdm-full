@@ -1,10 +1,6 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(UsingUnoSdk)' != 'true' And '$(IsTestProject)' != 'true'">
-    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
-  </PropertyGroup>
-
   <ItemGroup Condition="'$(IsTestProject)' != 'true' And '$(MSBuildProjectName)' != 'HackPDM.Adapters.AutomationBridge'">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
       <PrivateAssets>all</PrivateAssets>

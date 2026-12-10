@@ -1,20 +1,13 @@
+using System.IO.Pipelines;
 using System.Text.Json;
 
-using Google.Rpc;
-
-using Grpc.Core;
-
-using HackPDM.Adapters.GraphQl;
-using HackPDM.Adapters.Grpc;
-using HackPDM.Adapters.Grpc.V1;
-using HackPDM.Adapters.Tests.Grpc;
-
-using HotChocolate;
-using HotChocolate.Execution;
+using HackPDM.Adapters.Mcp;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
-using ProtoV1 = HackPDM.Adapters.Grpc.V1;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 
 namespace HackPDM.Adapters.Tests.Policy;
 
@@ -34,10 +27,16 @@ public sealed class DestructiveFlagPolicyParityRegressionTests
 		Assert.Equal( PdmErrorCode.PolicyDenied, getLatest.Error?.Code );
 		Assert.DoesNotContain( "pdm.execute_get_latest", inner.InvokedOperations );
 
-		PdmResult<UnCheckoutOutcomeDto> unCheckout = await guarded.ExecuteUnCheckoutAsync(
+		PdmResult<UnCheckoutOutcomeDto> unCheckoutRevert = await guarded.ExecuteUnCheckoutAsync(
 			new ExecuteUnCheckoutCommand( EntryIds: [ 1 ], RevertLocalChanges: true ) );
-		Assert.False( unCheckout.IsSuccess );
-		Assert.Equal( PdmErrorCode.PolicyDenied, unCheckout.Error?.Code );
+		Assert.False( unCheckoutRevert.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, unCheckoutRevert.Error?.Code );
+		Assert.DoesNotContain( "pdm.execute_uncheckout", inner.InvokedOperations );
+
+		PdmResult<UnCheckoutOutcomeDto> unCheckoutForceOther = await guarded.ExecuteUnCheckoutAsync(
+			new ExecuteUnCheckoutCommand( EntryIds: [ 1 ], ForceOtherMachine: true ) );
+		Assert.False( unCheckoutForceOther.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, unCheckoutForceOther.Error?.Code );
 		Assert.DoesNotContain( "pdm.execute_uncheckout", inner.InvokedOperations );
 
 		PdmResult<DownloadOutcomeDto> downloadVersions = await guarded.ExecuteDownloadVersionsAsync(
@@ -45,111 +44,75 @@ public sealed class DestructiveFlagPolicyParityRegressionTests
 		Assert.False( downloadVersions.IsSuccess );
 		Assert.Equal( PdmErrorCode.PolicyDenied, downloadVersions.Error?.Code );
 		Assert.DoesNotContain( "pdm.execute_download_versions", inner.InvokedOperations );
+
+		PdmResult<DeleteOutcomeDto> logicalDelete = await guarded.ExecuteLogicalDeleteAsync(
+			new ExecuteLogicalDeleteCommand( EntryIds: [ 1 ], ExpectedPlanDigest: "digest-del", DeleteUnmodifiedLocalFiles: true ) );
+		Assert.False( logicalDelete.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, logicalDelete.Error?.Code );
+		Assert.DoesNotContain( "pdm.execute_logical_delete", inner.InvokedOperations );
 	}
 
 	[Fact]
-	public async Task GrpcWorkflowService_HeadlessSafeDefault_BlocksDestructiveCommandFlags()
+	public async Task McpToolExecutor_HeadlessSafeDefault_BlocksAllFiveDestructiveCommandFlags()
 	{
 		FakeSessionContext session = new( PdmExecutionPolicy.HeadlessSafeDefault );
 		FakeWorkflowService workflow = new();
-		await using GrpcTestHost host = await GrpcTestHost.StartAsync( session, new FakeReadClient(), workflow );
-		ProtoV1.PdmWorkflowService.PdmWorkflowServiceClient wfClient = new( host.Channel );
-
-		RpcException getLatestEx = await Assert.ThrowsAsync<RpcException>( async () =>
-			await wfClient.ExecuteGetLatest( new ExecuteGetLatestRequest
-			{
-				EntryIds = { 1 },
-				OverwriteLocalModified = true,
-			} ).ResponseStream.MoveNext( CancellationToken.None ) );
-		Assert.Equal( StatusCode.PermissionDenied, getLatestEx.StatusCode );
-		Assert.True( GrpcErrorMapper.TryExtractErrorInfo( getLatestEx, out ErrorInfo? getLatestInfo ) );
-		Assert.Equal( "POLICY_DENIED", getLatestInfo!.Reason );
-		Assert.DoesNotContain( "pdm.execute_get_latest", workflow.InvokedOperations );
-
-		RpcException unCheckoutEx = await Assert.ThrowsAsync<RpcException>( async () =>
-			await wfClient.ExecuteUnCheckout( new ExecuteUnCheckoutRequest
-			{
-				EntryIds = { 1 },
-				RevertLocalChanges = true,
-			} ).ResponseStream.MoveNext( CancellationToken.None ) );
-		Assert.Equal( StatusCode.PermissionDenied, unCheckoutEx.StatusCode );
-		Assert.True( GrpcErrorMapper.TryExtractErrorInfo( unCheckoutEx, out ErrorInfo? unCheckoutInfo ) );
-		Assert.Equal( "POLICY_DENIED", unCheckoutInfo!.Reason );
-		Assert.DoesNotContain( "pdm.execute_uncheckout", workflow.InvokedOperations );
-
-		RpcException downloadEx = await Assert.ThrowsAsync<RpcException>( async () =>
-			await wfClient.ExecuteDownloadVersions( new ExecuteDownloadVersionsRequest
-			{
-				VersionIds = { 55 },
-				ConflictResolution = FileConflictResolutionProto.FileConflictResolutionOverwrite,
-			} ).ResponseStream.MoveNext( CancellationToken.None ) );
-		Assert.Equal( StatusCode.PermissionDenied, downloadEx.StatusCode );
-		Assert.True( GrpcErrorMapper.TryExtractErrorInfo( downloadEx, out ErrorInfo? downloadInfo ) );
-		Assert.Equal( "POLICY_DENIED", downloadInfo!.Reason );
-		Assert.DoesNotContain( "pdm.execute_download_versions", workflow.InvokedOperations );
-	}
-
-	[Fact]
-	public async Task GraphQlMutations_HeadlessSafeDefault_BlocksDestructiveCommandFlags()
-	{
-		FakeSessionContext session = new( PdmExecutionPolicy.HeadlessSafeDefault );
-		FakeWorkflowService workflow = new();
-		PdmAdapterHost host = new PdmAdapterHostBuilder()
+		await using PdmAdapterHost host = new PdmAdapterHostBuilder()
 			.WithPolicy( PdmExecutionPolicy.HeadlessSafeDefault )
 			.WithSessionContext( session )
 			.WithReadClient( new FakeReadClient() )
 			.WithWorkflowService( workflow )
 			.Build();
 
+		Pipe clientToServer = new();
+		Pipe serverToClient = new();
+
 		ServiceCollection services = new();
-		IRequestExecutor executor = await services.AddWyrmPdmGraphQl( host ).BuildRequestExecutorAsync();
+		services
+			.AddMcpServer()
+			.WithStreamServerTransport( clientToServer.Reader.AsStream(), serverToClient.Writer.AsStream() )
+			.ConfigureWyrmPdmMcpServer( host, PdmExecutionPolicy.HeadlessSafeDefault, "mcp-policy-test" );
 
-		IOperationResult getLatestRes = Assert.IsAssignableFrom<IOperationResult>(
-			await executor.ExecuteAsync(
-				"""
-				mutation {
-				  executeGetLatest(input: { entryIds: [1], overwriteLocalModified: true }) {
-				    operationId
-				    status
-				    error { code message }
-				  }
-				}
-				""" ) );
-		Assert.Contains( "\"code\":\"POLICY_DENIED\"", CompactJson( getLatestRes ), StringComparison.Ordinal );
-		Assert.DoesNotContain( "pdm.execute_get_latest", workflow.InvokedOperations );
+		await using ServiceProvider sp = services.BuildServiceProvider();
+		ModelContextProtocol.Server.McpServer server = sp.GetRequiredService<ModelContextProtocol.Server.McpServer>();
+		using CancellationTokenSource serverCts = new();
+		Task serverTask = server.RunAsync( serverCts.Token );
 
-		IOperationResult unCheckoutRes = Assert.IsAssignableFrom<IOperationResult>(
-			await executor.ExecuteAsync(
-				"""
-				mutation {
-				  executeUnCheckout(input: { entryIds: [1], revertLocalChanges: true }) {
-				    operationId
-				    status
-				    error { code message }
-				  }
-				}
-				""" ) );
-		Assert.Contains( "\"code\":\"POLICY_DENIED\"", CompactJson( unCheckoutRes ), StringComparison.Ordinal );
-		Assert.DoesNotContain( "pdm.execute_uncheckout", workflow.InvokedOperations );
+		await using McpClient client = await McpClient.CreateAsync(
+			new StreamClientTransport( clientToServer.Writer.AsStream(), serverToClient.Reader.AsStream(), NullLoggerFactory.Instance ),
+			loggerFactory: NullLoggerFactory.Instance,
+			cancellationToken: CancellationToken.None );
 
-		IOperationResult downloadRes = Assert.IsAssignableFrom<IOperationResult>(
-			await executor.ExecuteAsync(
-				"""
-				mutation {
-				  executeDownloadVersions(input: { versionIds: [55], conflictResolution: OVERWRITE }) {
-				    operationId
-				    status
-				    error { code message }
-				  }
-				}
-				""" ) );
-		Assert.Contains( "\"code\":\"POLICY_DENIED\"", CompactJson( downloadRes ), StringComparison.Ordinal );
-		Assert.DoesNotContain( "pdm.execute_download_versions", workflow.InvokedOperations );
-	}
+		static void AssertPolicyDenied( CallToolResult result )
+		{
+			Assert.True( result.IsError );
+			TextContentBlock block = Assert.IsType<TextContentBlock>( Assert.Single( result.Content ) );
+			McpErrorPayload? payload = JsonSerializer.Deserialize( block.Text, McpJsonContext.Default.McpErrorPayload );
+			Assert.Equal( "policy_denied", payload?.Code );
+		}
 
-	private static string CompactJson( IOperationResult result )
-	{
-		using JsonDocument doc = JsonDocument.Parse( result.ToJson() );
-		return JsonSerializer.Serialize( doc.RootElement );
+		AssertPolicyDenied( await client.CallToolAsync(
+			"pdm_execute_get_latest",
+			new Dictionary<string, object?> { [ "entryIds" ] = new[] { 1 }, [ "overwriteLocalModified" ] = true } ) );
+		AssertPolicyDenied( await client.CallToolAsync(
+			"pdm_execute_uncheckout",
+			new Dictionary<string, object?> { [ "entryIds" ] = new[] { 1 }, [ "revertLocalChanges" ] = true } ) );
+		AssertPolicyDenied( await client.CallToolAsync(
+			"pdm_execute_uncheckout",
+			new Dictionary<string, object?> { [ "entryIds" ] = new[] { 1 }, [ "forceOtherMachine" ] = true } ) );
+		AssertPolicyDenied( await client.CallToolAsync(
+			"pdm_execute_download_versions",
+			new Dictionary<string, object?> { [ "versionIds" ] = new[] { 55 }, [ "conflictResolution" ] = "Overwrite" } ) );
+		AssertPolicyDenied( await client.CallToolAsync(
+			"pdm_execute_logical_delete",
+			new Dictionary<string, object?> { [ "entryIds" ] = new[] { 1 }, [ "expectedPlanDigest" ] = "digest-del", [ "deleteUnmodifiedLocalFiles" ] = true } ) );
+
+		Assert.Empty( workflow.InvokedOperations );
+
+		await serverCts.CancelAsync();
+		try {
+			await serverTask;
+		} catch( OperationCanceledException ) {
+		}
 	}
 }

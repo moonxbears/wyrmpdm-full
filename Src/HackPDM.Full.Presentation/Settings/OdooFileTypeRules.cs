@@ -2,8 +2,6 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 using HackPDM.Core.Contracts;
-using HackPDM.Core.Odoo;
-using HackPDM.Core.Odoo.Models;
 using HackPDM.Core.Services;
 
 namespace HackPDM.Full.Presentation.Settings;
@@ -33,110 +31,63 @@ public sealed record UnknownExtensionRow
 	public string SamplePaths { get; set; } = string.Empty;
 }
 
-public sealed record OdooSessionEpoch(
-	object DefaultsInstance,
-	int OdooId,
-	string? Url,
-	string? Db,
-	string? User,
-	OdooLookupCache LookupsSnapshot,
-	bool IsLoggedIn,
-	string? Account );
+public readonly record struct UnknownScanInvalidation(
+	bool IsStale,
+	string StatusText,
+	string TabHeader );
 
-/// <summary>Pure WinUI-free lookup cache validation, session epoch guarding, row building, and filtering rules.</summary>
+/// <summary>Pure WinUI-free lookup DTO row building, session equivalence, stale-scan evaluation, and filtering rules.</summary>
 public static class OdooFileTypeRules
 {
-	public static OdooSessionEpoch CaptureEpoch( OdooDefaults defaults, LoginSession? session )
-		=> new(
-			defaults,
-			defaults.OdooId,
-			defaults.OdooUrl,
-			defaults.OdooDb,
-			defaults.OdooUser,
-			defaults.Lookups,
-			session?.IsLoggedIn ?? true,
-			session?.Account );
+	public const string InitialUnknownScanStatus = "Click \"Scan Vault for Unknown Extensions\" to inspect local workspace files against cached server rules.";
+	public const string StaleUnknownScanStatus = "Server rules were refreshed — click Scan Vault again to re-evaluate unknown extensions.";
 
-	public static bool IsStillValid( OdooSessionEpoch before, OdooDefaults current, LoginSession? session )
-		=> ReferenceEquals( before.DefaultsInstance, current )
-			&& before.OdooId != 0
-			&& current.OdooId == before.OdooId
-			&& string.Equals( current.OdooUrl, before.Url, StringComparison.OrdinalIgnoreCase )
-			&& string.Equals( current.OdooDb, before.Db, StringComparison.Ordinal )
-			&& string.Equals( current.OdooUser, before.User, StringComparison.Ordinal )
-			&& ReferenceEquals( current.Lookups, before.LookupsSnapshot )
-			&& ( session is null
-				|| ( session.IsLoggedIn && string.Equals( session.Account, before.Account, StringComparison.OrdinalIgnoreCase ) ) );
-
-	public static bool IsCompleteLookupCache( OdooLookupCache? cache )
-		=> cache is { HpSettings: not null, HpTypes: not null, HpCategories: not null, HpEntryNameFilters: not null };
-
-	public static (List<FileTypeRow> Types, List<FileTypeEntryFilterRow> Filters, string PolicySummary) BuildRows( OdooLookupCache cache )
+	public static bool MatchesSession(
+		SessionStatusDto before,
+		SessionStatusDto? after,
+		string? beforeAccount = null,
+		bool afterIsLoggedIn = true,
+		string? afterAccount = null )
 	{
+		ArgumentNullException.ThrowIfNull( before );
+		return before.IsAuthenticated
+			&& after is { IsAuthenticated: true }
+			&& before.UserId > 0
+			&& after.UserId == before.UserId
+			&& string.Equals( after.OdooUrl, before.OdooUrl, StringComparison.OrdinalIgnoreCase )
+			&& string.Equals( after.Database, before.Database, StringComparison.Ordinal )
+			&& string.Equals( after.Username, before.Username, StringComparison.Ordinal )
+			&& afterIsLoggedIn
+			&& string.Equals( afterAccount, beforeAccount, StringComparison.OrdinalIgnoreCase );
+	}
+
+	public static UnknownScanInvalidation EvaluatePostRefreshScanState(
+		bool hasScannedVault,
+		string currentStatusText,
+		int filteredUnknownCount )
+	{
+		if( !hasScannedVault ) {
+			return new UnknownScanInvalidation( false, currentStatusText, "Unknown Local Extensions" );
+		}
+
+		return new UnknownScanInvalidation(
+			true,
+			StaleUnknownScanStatus,
+			$"Unknown Local Extensions ({filteredUnknownCount}, stale)" );
+	}
+
+	public static (List<FileTypeRow> Types, List<FileTypeEntryFilterRow> Filters, string PolicySummary) BuildRows( LookupTablesDto dto )
+	{
+		ArgumentNullException.ThrowIfNull( dto );
 		Dictionary<int, string> categoryById = [];
-		foreach( HpCategory c in cache.HpCategories ?? [] )
-		{
-			if( c.id is int cid )
-				categoryById[ cid ] = c.name ?? string.Empty;
+		foreach( CategoryDto category in dto.Categories ) {
+			categoryById[ category.Id ] = category.Name ?? string.Empty;
 		}
 
 		List<FileTypeRow> types =
 		[
-			.. ( cache.HpTypes ?? [] )
-				.OrderBy( t => t.file_ext, StringComparer.OrdinalIgnoreCase )
-				.Select( t => new FileTypeRow
-				{
-					Extension = string.IsNullOrWhiteSpace( t.file_ext ) ? "" : $".{t.file_ext.TrimStart( '.' ).ToLowerInvariant()}",
-					Category = t.cat_id?.id is int cid && categoryById.TryGetValue( cid, out string? cname ) && cname.Length > 0
-						? cname
-						: t.cat_id?.name ?? "",
-					RegEx = t.type_regex ?? "",
-					Description = t.description ?? "",
-				} )
-		];
-
-		List<FileTypeEntryFilterRow> filters =
-		[
-			.. ( cache.HpEntryNameFilters ?? [] )
-				.OrderBy( f => f.name_proto, StringComparer.OrdinalIgnoreCase )
-				.Select( f => new FileTypeEntryFilterRow
-				{
-					Id = f.id ?? 0,
-					Proto = f.name_proto ?? "",
-					RegEx = f.name_regex ?? "",
-					Description = f.description ?? "",
-				} )
-		];
-
-		string restrictTypes = cache.RestrictTypes switch
-		{
-			true => "Unknown extensions: Restricted to registered types",
-			false => "Unknown extensions: Allowed",
-			null => "Server policy not loaded (sign in to view live server rules)",
-		};
-		string restrictProps = cache.RestrictProperties switch
-		{
-			true => " · Custom properties: Restricted",
-			false => " · Custom properties: Unrestricted",
-			null => "",
-		};
-		return (types, filters, restrictTypes + restrictProps);
-	}
-
-	public static (List<FileTypeRow> Types, List<FileTypeEntryFilterRow> Filters, string PolicySummary) BuildRows(
-		LookupTablesDto dto,
-		bool? restrictTypesSetting = null,
-		bool? restrictPropertiesSetting = null )
-	{
-		ArgumentNullException.ThrowIfNull( dto );
-		Dictionary<int, string> categoryById = [];
-		foreach( CategoryDto c in dto.Categories )
-			categoryById[ c.Id ] = c.Name ?? string.Empty;
-
-		List<FileTypeRow> types =
-		[
 			.. dto.FileTypes
-				.OrderBy( t => t.Extension, StringComparer.OrdinalIgnoreCase )
+				.OrderBy( static t => t.Extension, StringComparer.OrdinalIgnoreCase )
 				.Select( t => new FileTypeRow
 				{
 					Extension = string.IsNullOrWhiteSpace( t.Extension ) ? "" : $".{t.Extension.TrimStart( '.' ).ToLowerInvariant()}",
@@ -149,29 +100,17 @@ public static class OdooFileTypeRules
 		List<FileTypeEntryFilterRow> filters =
 		[
 			.. dto.EntryFilters
-				.OrderBy( f => f.Name, StringComparer.OrdinalIgnoreCase )
-				.Select( f => new FileTypeEntryFilterRow
+				.OrderBy( static f => f.Name, StringComparer.OrdinalIgnoreCase )
+				.Select( static f => new FileTypeEntryFilterRow
 				{
 					Id = f.Id,
 					Proto = f.Name ?? "",
 					RegEx = f.Regex ?? "",
-					Description = "",
+					Description = f.Description ?? "",
 				} )
 		];
 
-		string restrictTypes = restrictTypesSetting switch
-		{
-			true => "Unknown extensions: Restricted to registered types",
-			false => "Unknown extensions: Allowed",
-			null => "Server policy not loaded (sign in to view live server rules)",
-		};
-		string restrictProps = restrictPropertiesSetting switch
-		{
-			true => " · Custom properties: Restricted",
-			false => " · Custom properties: Unrestricted",
-			null => "",
-		};
-		return (types, filters, restrictTypes + restrictProps);
+		return (types, filters, FormatPolicySummary( dto ));
 	}
 
 	public static (List<FileTypeRow> Types, List<FileTypeEntryFilterRow> Filters) FilterRows(
@@ -179,9 +118,12 @@ public static class OdooFileTypeRules
 		IReadOnlyList<FileTypeEntryFilterRow> allFilters,
 		string? rawQuery )
 	{
+		ArgumentNullException.ThrowIfNull( allTypes );
+		ArgumentNullException.ThrowIfNull( allFilters );
 		string query = ( rawQuery ?? string.Empty ).Trim();
-		if( query.Length == 0 )
+		if( query.Length == 0 ) {
 			return ([ .. allTypes ], [ .. allFilters ]);
+		}
 
 		List<FileTypeRow> types = [ .. allTypes.Where( t => MatchesAny( query, t.Extension, t.Category, t.RegEx, t.Description ) ) ];
 		List<FileTypeEntryFilterRow> filters = [ .. allFilters.Where( f => MatchesAny( query, f.Proto, f.RegEx, f.Description ) ) ];
@@ -192,45 +134,22 @@ public static class OdooFileTypeRules
 		IReadOnlyList<UnknownExtensionRow> allUnknown,
 		string? rawQuery )
 	{
+		ArgumentNullException.ThrowIfNull( allUnknown );
 		string query = ( rawQuery ?? string.Empty ).Trim();
-		if( query.Length == 0 )
+		if( query.Length == 0 ) {
 			return [ .. allUnknown ];
+		}
+
 		return [ .. allUnknown.Where( u => MatchesAny( query, u.Extension, u.SamplePath, u.SamplePaths ) ) ];
 	}
 
 	public static List<UnknownExtensionRow> ScanLocalUnknownExtensions(
 		string? vaultRoot,
-		OdooLookupCache? cache,
+		LookupTablesDto lookupTables,
 		CancellationToken token = default )
 	{
-		if( string.IsNullOrWhiteSpace( vaultRoot ) || !Directory.Exists( vaultRoot ) )
-			return [];
-
-		OdooLookupCache effectiveCache = cache ?? OdooLookupCache.Empty;
-		Regex? fallbackFilterRegex = effectiveCache.EntryFilterRegex is null && effectiveCache.HpEntryNameFilters is { Length: > 0 }
-			? BuildFallbackFilterRegex( effectiveCache.HpEntryNameFilters.Select( static f => f.name_regex ) )
-			: null;
-		HashSet<string>? fallbackExtensions = effectiveCache.ExtToType.Count == 0 && effectiveCache.HpTypes is { Length: > 0 }
-			? BuildExtensionSet( effectiveCache.HpTypes.Select( static t => t.file_ext ) )
-			: null;
-
-		return ScanCore(
-			vaultRoot,
-			isFiltered: name =>
-				( effectiveCache.EntryFilterRegex is { } re && IsRegexMatchSafe( re, name ) )
-				|| ( fallbackFilterRegex is not null && IsRegexMatchSafe( fallbackFilterRegex, name ) ),
-			isKnownType: name =>
-			{
-				if( effectiveCache.TryResolveType( name, out _ ) )
-					return true;
-				if( fallbackExtensions is not null )
-				{
-					string ext = Path.GetExtension( name );
-					return ext.Length > 1 && fallbackExtensions.Contains( ext );
-				}
-				return false;
-			},
-			token );
+		ArgumentNullException.ThrowIfNull( lookupTables );
+		return ScanLocalUnknownExtensions( vaultRoot, lookupTables.FileTypes, lookupTables.EntryFilters, token );
 	}
 
 	public static List<UnknownExtensionRow> ScanLocalUnknownExtensions(
@@ -240,11 +159,12 @@ public static class OdooFileTypeRules
 		CancellationToken token = default )
 	{
 		ArgumentNullException.ThrowIfNull( fileTypes );
-		if( string.IsNullOrWhiteSpace( vaultRoot ) || !Directory.Exists( vaultRoot ) )
+		if( string.IsNullOrWhiteSpace( vaultRoot ) || !Directory.Exists( vaultRoot ) ) {
 			return [];
+		}
 
 		Regex? filterRegex = entryFilters is { Count: > 0 }
-			? BuildFallbackFilterRegex( entryFilters.Select( static f => f.Regex ) )
+			? BuildFilterRegex( entryFilters.Select( static f => f.Regex ) )
 			: null;
 		HashSet<string> knownExtensions = BuildExtensionSet( fileTypes.Select( static t => t.Extension ) );
 		List<Regex> typeRegexes = BuildTypeRegexes( fileTypes.Select( static t => t.TypeRegex ) );
@@ -252,17 +172,37 @@ public static class OdooFileTypeRules
 		return ScanCore(
 			vaultRoot,
 			isFiltered: name => filterRegex is not null && IsRegexMatchSafe( filterRegex, name ),
-			isKnownType: name =>
-			{
-				foreach( Regex re in typeRegexes )
-				{
-					if( IsRegexMatchSafe( re, name ) )
+			isKnownType: name => {
+				foreach( Regex regex in typeRegexes ) {
+					if( IsRegexMatchSafe( regex, name ) ) {
 						return true;
+					}
 				}
+
 				string ext = Path.GetExtension( name );
 				return ext.Length > 1 && knownExtensions.Contains( ext );
 			},
 			token );
+	}
+
+	private static string FormatPolicySummary( LookupTablesDto dto )
+	{
+		string restrictTypes = dto.RestrictTypes switch
+		{
+			true => "Unknown extensions: Restricted to registered types",
+			false => "Unknown extensions: Allowed",
+			null => "Server policy not loaded (sign in to view live server rules)",
+		};
+		string restrictProps = dto.RestrictProperties switch
+		{
+			true => " · Custom properties: Restricted",
+			false => " · Custom properties: Unrestricted",
+			null => string.Empty,
+		};
+		bool hasPartialData = !dto.IsComplete
+			&& ( dto.RestrictTypes is not null || dto.FileTypes.Count > 0 || dto.EntryFilters.Count > 0 );
+		string partialNote = hasPartialData ? " · Partial server cache (refresh to reload)" : string.Empty;
+		return restrictTypes + restrictProps + partialNote;
 	}
 
 	private static List<UnknownExtensionRow> ScanCore(
@@ -281,24 +221,23 @@ public static class OdooFileTypeRules
 		};
 
 		Dictionary<string, (int Count, List<string> Samples)> grouped = new( StringComparer.OrdinalIgnoreCase );
-		foreach( string filePath in Directory.EnumerateFiles( fullRoot, "*", options ) )
-		{
+		foreach( string filePath in Directory.EnumerateFiles( fullRoot, "*", options ) ) {
 			token.ThrowIfCancellationRequested();
 			string fileName = Path.GetFileName( filePath );
-			if( string.IsNullOrEmpty( fileName ) || isFiltered( fileName ) || isKnownType( fileName ) )
+			if( string.IsNullOrEmpty( fileName ) || isFiltered( fileName ) || isKnownType( fileName ) ) {
 				continue;
+			}
 
 			string ext = Path.GetExtension( fileName );
 			string key = string.IsNullOrEmpty( ext ) ? "(no extension)" : ext.ToLowerInvariant();
 			string relative = Path.GetRelativePath( fullRoot, filePath );
-			if( !grouped.TryGetValue( key, out var entry ) )
-			{
+			if( !grouped.TryGetValue( key, out (int Count, List<string> Samples) entry ) ) {
 				grouped[ key ] = (1, [ relative ]);
-			}
-			else
-			{
-				if( entry.Samples.Count < MaxSamplesPerExtension )
+			} else {
+				if( entry.Samples.Count < MaxSamplesPerExtension ) {
 					entry.Samples.Add( relative );
+				}
+
 				grouped[ key ] = (entry.Count + 1, entry.Samples);
 			}
 		}
@@ -319,14 +258,17 @@ public static class OdooFileTypeRules
 	private static HashSet<string> BuildExtensionSet( IEnumerable<string?> extensions )
 	{
 		HashSet<string> set = new( StringComparer.OrdinalIgnoreCase );
-		foreach( string? raw in extensions )
-		{
-			if( string.IsNullOrWhiteSpace( raw ) )
+		foreach( string? raw in extensions ) {
+			if( string.IsNullOrWhiteSpace( raw ) ) {
 				continue;
+			}
+
 			string trimmed = raw.Trim().TrimStart( '.' );
-			if( trimmed.Length > 0 )
+			if( trimmed.Length > 0 ) {
 				set.Add( $".{trimmed.ToLowerInvariant()}" );
+			}
 		}
+
 		return set;
 	}
 
@@ -334,37 +276,35 @@ public static class OdooFileTypeRules
 	{
 		List<Regex> regexes = [];
 		TimeSpan timeout = TimeSpan.FromMilliseconds( 250 );
-		foreach( string? pattern in patterns )
-		{
-			if( string.IsNullOrWhiteSpace( pattern ) )
+		foreach( string? pattern in patterns ) {
+			if( string.IsNullOrWhiteSpace( pattern ) ) {
 				continue;
-			try
-			{
-				regexes.Add( new Regex( pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, timeout ) );
 			}
-			catch( ArgumentException )
-			{
+
+			try {
+				regexes.Add( new Regex( pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, timeout ) );
+			} catch( ArgumentException ) {
 			}
 		}
+
 		return regexes;
 	}
 
-	private static Regex? BuildFallbackFilterRegex( IEnumerable<string?> patterns )
+	private static Regex? BuildFilterRegex( IEnumerable<string?> patterns )
 	{
 		List<string> valid = [];
-		foreach( string? pattern in patterns )
-		{
-			if( string.IsNullOrWhiteSpace( pattern ) )
+		foreach( string? pattern in patterns ) {
+			if( string.IsNullOrWhiteSpace( pattern ) ) {
 				continue;
-			try
-			{
+			}
+
+			try {
 				_ = new Regex( pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds( 250 ) );
 				valid.Add( $"(?:{pattern})" );
-			}
-			catch( ArgumentException )
-			{
+			} catch( ArgumentException ) {
 			}
 		}
+
 		return valid.Count == 0
 			? null
 			: new Regex( string.Join( "|", valid ), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds( 250 ) );
@@ -372,23 +312,21 @@ public static class OdooFileTypeRules
 
 	private static bool IsRegexMatchSafe( Regex regex, string input )
 	{
-		try
-		{
+		try {
 			return regex.IsMatch( input );
-		}
-		catch( RegexMatchTimeoutException )
-		{
+		} catch( RegexMatchTimeoutException ) {
 			return false;
 		}
 	}
 
 	private static bool MatchesAny( string query, params string?[] fields )
 	{
-		foreach( string? text in fields )
-		{
-			if( !string.IsNullOrEmpty( text ) && text.Contains( query, StringComparison.OrdinalIgnoreCase ) )
+		foreach( string? text in fields ) {
+			if( !string.IsNullOrEmpty( text ) && text.Contains( query, StringComparison.OrdinalIgnoreCase ) ) {
 				return true;
+			}
 		}
+
 		return false;
 	}
 }

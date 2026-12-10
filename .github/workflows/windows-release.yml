@@ -16,6 +16,10 @@ on:
       - "installer/**"
       - "global.json"
       - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "BannedSymbols.Full.txt"
+      - ".editorconfig"
+      - "HackPDM.Full.sln"
       - ".github/workflows/windows-release.yml"
   pull_request:
     paths:
@@ -24,6 +28,10 @@ on:
       - "installer/**"
       - "global.json"
       - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "BannedSymbols.Full.txt"
+      - ".editorconfig"
+      - "HackPDM.Full.sln"
       - ".github/workflows/windows-release.yml"
   workflow_dispatch:
 

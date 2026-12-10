@@ -1,8 +1,8 @@
 name: Odoo integration
 
 # Pulls the pinned wyrmpdm-odoo OCI image (defined in .github/odoo-image.env) alongside
-# PostgreSQL 15, runs HackPDM.Full.Tests against it, launches HackPDM under Xvfb in
-# smoke-test mode, and runs the E2E client suite with EnableAutomationAdapter=true.
+# PostgreSQL 15, runs HackPDM.Full.Tests and deps/lite HackPDM.Tests against it, launches
+# HackPDM under Xvfb in smoke-test mode, and runs the E2E client suite with EnableAutomationAdapter=true.
 
 on:
   push:
@@ -12,6 +12,10 @@ on:
       - "tests/e2e/**"
       - "global.json"
       - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "BannedSymbols.Full.txt"
+      - ".editorconfig"
+      - "HackPDM.Full.sln"
       - ".github/odoo-image.env"
       - ".github/workflows/odoo-integration.yml"
   pull_request:
@@ -21,6 +25,10 @@ on:
       - "tests/e2e/**"
       - "global.json"
       - "Directory.Build.props"
+      - "Directory.Build.targets"
+      - "BannedSymbols.Full.txt"
+      - ".editorconfig"
+      - "HackPDM.Full.sln"
       - ".github/odoo-image.env"
       - ".github/workflows/odoo-integration.yml"
   workflow_dispatch:
@@ -67,12 +75,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          set -a
-          source .github/odoo-image.env
-          set +a
-          if [[ "$ODOO_IMAGE_REF" == *"@sha256:0000000000000000000000000000000000000000000000000000000000000000" ]]; then
-            RESOLVED="${ODOO_IMAGE_REF%@sha256:*}-ci"
+          if [ -n "${HACKPDM_E2E_ODOO_IMAGE:-}" ]; then
+            RESOLVED="$HACKPDM_E2E_ODOO_IMAGE"
           else
+            set -a
+            source .github/odoo-image.env
+            set +a
+            if [ -z "${ODOO_IMAGE_REF:-}" ]; then
+              echo "::error::ODOO_IMAGE_REF is empty in .github/odoo-image.env."
+              exit 1
+            fi
+            if [[ "$ODOO_IMAGE_REF" == *"@sha256:0000000000000000000000000000000000000000000000000000000000000000" ]]; then
+              echo "::error::ODOO_IMAGE_REF in .github/odoo-image.env uses an unpinned all-zero placeholder digest ($ODOO_IMAGE_REF). Pin a real immutable wyrmpdm-odoo CI digest or set HACKPDM_E2E_ODOO_IMAGE."
+              exit 1
+            fi
             RESOLVED="$ODOO_IMAGE_REF"
           fi
           echo "ODOO_IMAGE=${RESOLVED}" >> "$GITHUB_ENV"
@@ -114,11 +130,19 @@ jobs:
           global-json-file: global.json
 
       - name: Run Full & Kernel tests against Odoo
-        run: >-
-          dotnet test Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj
-          --logger "console;verbosity=normal"
-          --logger "trx;LogFileName=full-test-results.trx"
-          --results-directory TestResults
+        shell: bash
+        env:
+          HACKPDM_CREDENTIAL_STORE: memory
+        run: |
+          set -euo pipefail
+          dotnet test Src/HackPDM.Full.Tests/HackPDM.Full.Tests.csproj \
+            --logger "console;verbosity=normal" \
+            --logger "trx;LogFileName=full-test-results.trx" \
+            --results-directory TestResults
+          dotnet test deps/lite/Src/HackPDM.Tests/HackPDM.Tests.csproj \
+            --logger "console;verbosity=normal" \
+            --logger "trx;LogFileName=kernel-test-results.trx" \
+            --results-directory TestResults
 
       - name: Build desktop Full client (SmokeTests)
         id: client
@@ -140,7 +164,7 @@ jobs:
           HACKPDM_SMOKE_TIMEOUT: "240"
           HACKPDM_CONFIG_DIR: ${{ runner.temp }}/hackpdm/config
           HACKPDM_DATA_DIR: ${{ runner.temp }}/hackpdm/data
-          HACKPDM_CREDENTIAL_STORE: file
+          HACKPDM_CREDENTIAL_STORE: memory
         run: |
           command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb; }
           mkdir -p TestResults

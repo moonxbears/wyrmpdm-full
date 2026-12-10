@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <AdditionalFiles Include="..\..\BannedSymbols.Full.txt" Link="BannedSymbols.Full.txt" />
+    <AdditionalFiles Include="..\..\BannedSymbols.FullLibs.txt" Link="BannedSymbols.FullLibs.txt" />
   </ItemGroup>
 
 </Project>

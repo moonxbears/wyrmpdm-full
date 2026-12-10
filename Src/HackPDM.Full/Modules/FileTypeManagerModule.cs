@@ -1,9 +1,12 @@
 using System;
+using System.Threading;
 
 using HackPDM.Full.Presentation.Configuration;
 using HackPDM.Presentation.Contracts;
 using HackPDM.Settings;
 using HackPDM.Windowing;
+
+using Microsoft.UI.Xaml;
 
 namespace HackPDM.Modules;
 
@@ -30,20 +33,20 @@ public sealed class FileTypeManagerModule : IFeatureModule
 			"\uE8A5",
 			Order: 20,
 			CanExecute: static _ => true,
-			ExecuteAsync: static async ( ctx, ct ) =>
-			{
-				try
-				{
-					using var linked = System.Threading.CancellationTokenSource.CreateLinkedTokenSource( ct, ctx.LifetimeToken );
-					var created = await WindowHelper.TryCreateWindowAndPageAsync<OdooFileTypeManagerView>(
+			ExecuteAsync: static async ( ctx, ct ) => {
+				try {
+					using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource( ct, ctx.LifetimeToken );
+					(OdooFileTypeManagerView Page, Window Window)? created = await WindowHelper.TryCreateWindowAndPageAsync<OdooFileTypeManagerView>(
 						presetName: FullWindowPresetKeys.OdooFileTypeManagerView,
 						ct: linked.Token );
-					if( created is not var (page, window) )
+					if( created is not (OdooFileTypeManagerView page, Window window ) ) {
 						return;
+					}
+
 					window.Title = "File Types & Filters";
 					page.StoreWindowInstance( window );
+				} catch( OperationCanceledException ) {
 				}
-				catch( OperationCanceledException ) { }
 			} ) );
 	}
 }

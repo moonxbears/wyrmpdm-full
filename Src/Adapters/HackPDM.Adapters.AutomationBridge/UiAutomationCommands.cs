@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 
 using HackPDM.Core.Primitives;
 using HackPDM.Presentation.Contracts;
+using HackPDM.Presentation.Imaging;
 using HackPDM.Presentation.Navigation;
 
 using Microsoft.UI.Xaml;
@@ -83,8 +84,7 @@ internal static partial class UiAutomationCommands
 	private static NavPageContribution ResolveNavPage( string raw )
 	{
 		IReadOnlyList<NavPageContribution> pages = GetNavPages();
-		foreach( NavPageContribution p in pages )
-		{
+		foreach( NavPageContribution p in pages ) {
 			string viewShort = p.PageType.Name.EndsWith( "View", StringComparison.Ordinal )
 				? p.PageType.Name[ ..^"View".Length ]
 				: p.PageType.Name;
@@ -99,8 +99,7 @@ internal static partial class UiAutomationCommands
 	}
 
 	private static Task EnsurePageAsync( NavPageId page, Type? expectedViewType, CancellationToken token )
-		=> UiThread.RunAsync( () =>
-		{
+		=> UiThread.RunAsync( () => {
 			Frame? frame = FindNavFrame();
 			if( expectedViewType is null || frame?.Content?.GetType() != expectedViewType )
 				RequireServices().GetRequired<INavigationService>().NavigateTo( page );
@@ -116,8 +115,7 @@ internal static partial class UiAutomationCommands
 
 		nav.Add( "pages", "Available pages",
 			"The pages registered in the navigation rail.",
-			static ( _, _ ) => GetNavPages().Select( static p => new
-			{
+			static ( _, _ ) => GetNavPages().Select( static p => new {
 				page = p.PageId.Value,
 				view = p.PageType.Name,
 				requiresLogin = p.RequiresActiveSession,
@@ -127,8 +125,7 @@ internal static partial class UiAutomationCommands
 			"Shows a page of the main window and waits until it is displayed.",
 			static s => s.String( "page", "Page to show (HackFileManager, DependencyGraph, ProfileManager, Configuration, Settings)", required: true )
 				.TimeoutMs( 10_000, "How long to wait for the page", 0, 60_000 ),
-			static async ( a, _, token ) =>
-			{
+			static async ( a, _, token ) => {
 				string raw = a.RequiredString( "page" );
 				NavPageContribution contrib = ResolveNavPage( raw );
 				await UiThread.RunAsync(
@@ -142,14 +139,11 @@ internal static partial class UiAutomationCommands
 
 		nav.Add( "back", "Go back",
 			"Goes back to the previously shown page (the rail's back button).",
-			static ( _, _, token ) => UiThread.RunAsync<object?>( async () =>
-			{
-				if( AutomationWindows.Shared.MainWindow?.Content is FrameworkElement home )
-				{
+			static ( _, _, token ) => UiThread.RunAsync<object?>( async () => {
+				if( AutomationWindows.Shared.MainWindow?.Content is FrameworkElement home ) {
 					MethodInfo? goBackAsync = home.GetType().GetMethod(
 						"GoBackAsync", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic );
-					if( goBackAsync is not null && goBackAsync.Invoke( home, null ) is Task task )
-					{
+					if( goBackAsync is not null && goBackAsync.Invoke( home, null ) is Task task ) {
 						await task;
 						return CurrentNav();
 					}
@@ -161,17 +155,15 @@ internal static partial class UiAutomationCommands
 			}, token ) );
 
 		CommandGroup panels = r.Group( "panels", UiChange );
-		foreach( var (panel, title, kind) in new[]
+		foreach( (string panel, string title, DockPanelKind kind) in new[]
 		{
 			("status", "Status Log", DockPanelKind.Status),
 			("search", "Search Vault", DockPanelKind.Search),
-		} )
-		{
+		} ) {
 			panels.Add( panel, $"{title} panel",
 				$"Shows, hides or rearranges the {title} panel: show, close, toggle, detach, dock, minimal or full.",
 				static s => s.String( "action", "What to do", required: true, @enum: PanelActionValues ),
-				async ( a, _, token ) =>
-				{
+				async ( a, _, token ) => {
 					string action = a.RequiredString( "action" ).ToLowerInvariant();
 					await UiThread.RunAsync( () => ExecutePanelActionAsync( kind, action, token ), token );
 					await Task.Delay( 250, token );
@@ -207,8 +199,7 @@ internal static partial class UiAutomationCommands
 			? null
 			: GetNavPages().FirstOrDefault( p => p.PageType == currentPageType );
 
-		return new
-		{
+		return new {
 			page = currentPageType?.Name,
 			railItem = activeContrib?.PageId.Value,
 			canGoBack = frame?.CanGoBack ?? false,
@@ -280,8 +271,7 @@ internal static partial class UiAutomationCommands
 				.String( "action", "Action to perform", required: true, @enum: UiInspector.SupportedActions )
 				.Any( "value", "Action value (text, number, boolean, index, item text or array)" )
 				.Integer( "settle_ms", "Wait this long after acting before describing the element again", @default: 150, minimum: 0, maximum: 10_000 ),
-			static async ( a, ctx, token ) =>
-			{
+			static async ( a, ctx, token ) => {
 				JsonElement value = a.OptionalJson( "value" );
 				string action = a.RequiredString( "action" );
 				JsonObject result = await UiThread.RunAsync( () =>
@@ -303,8 +293,7 @@ internal static partial class UiAutomationCommands
 			static s => SelectorSchema( s )
 				.Boolean( "gone", "Wait for it to disappear instead", @default: false )
 				.TimeoutMs( 10_000, "Maximum wait", 0, 300_000 ),
-			static async ( a, _, token ) =>
-			{
+			static async ( a, _, token ) => {
 				UiQuery q = QueryFrom( a, false );
 				bool gone = a.Bool( "gone", false );
 				bool met = await UiThread.WaitUntilAsync(
@@ -319,15 +308,16 @@ internal static partial class UiAutomationCommands
 		ui.Add( "screenshot", "Screenshot",
 			"Captures a window or one element as a PNG.",
 			static s => s.WindowId( "Window to capture (default main window)" )
-				.Strings( ("element_id", "Capture only this element"), ("save_path", "Also write the PNG to this absolute path") )
+				.Strings(
+					("element_id", "Capture only this element"),
+					("save_path", $"Also write the PNG to this absolute '.png' path inside Temp, AppData, or {AutomationOptions.ScreenshotDirectoryVariable}") )
 				.Boolean( "include_data", "Return the PNG as base64", @default: true ),
 			CaptureScreenshotAsync );
 
 		ui.AddUi( "close_window", "Close a window",
 			"Closes a secondary window (detached panel, preview window, message box). The main window cannot be closed this way.",
 			static s => s.WindowId( "Window id from nav.current", required: true ),
-			static ( a, _ ) =>
-			{
+			static ( a, _ ) => {
 				Window window = AutomationWindows.Shared.Find( a.RequiredInt( "window_id" ) )
 					?? throw AutomationException.NotFound( "no such window" );
 				if( ReferenceEquals( window, AutomationWindows.Shared.MainWindow ) )
@@ -337,10 +327,67 @@ internal static partial class UiAutomationCommands
 			}, UiChange );
 	}
 
-	private static async Task<object?> CaptureScreenshotAsync( AutomationArgs a, AutomationContext _, CancellationToken token )
+	internal static string ValidateScreenshotSavePath( string rawPath, AutomationPolicy policy )
 	{
-		(byte[] bgra, int w, int h) = await UiThread.RunAsync( () =>
-		{
+		ArgumentNullException.ThrowIfNull( policy );
+		if( policy.ReadOnly )
+			throw AutomationException.Disabled( "Writing screenshots to disk ('save_path') is denied in read-only mode." );
+		if( !policy.AllowDestructive )
+			throw AutomationException.Disabled( "Writing screenshots to disk ('save_path') is denied under non-destructive policy." );
+
+		if( string.IsNullOrWhiteSpace( rawPath ) || rawPath.Contains( '\0' ) )
+			throw AutomationException.Invalid( "'save_path' must be a valid absolute '.png' file path." );
+		if( !Path.IsPathFullyQualified( rawPath ) )
+			throw AutomationException.Invalid( "'save_path' must be an absolute path." );
+
+		string fullPath;
+		try {
+			fullPath = Path.GetFullPath( rawPath );
+		} catch( Exception ex ) when( ex is ArgumentException or PathTooLongException or NotSupportedException ) {
+			throw AutomationException.Invalid( $"Invalid 'save_path': {ex.Message}" );
+		}
+
+		if( !string.Equals( Path.GetExtension( fullPath ), ".png", StringComparison.OrdinalIgnoreCase ) )
+			throw AutomationException.Invalid( "'save_path' must end with '.png'." );
+		if( Directory.Exists( fullPath ) || Path.GetDirectoryName( fullPath ) is null )
+			throw AutomationException.Invalid( "'save_path' must name a '.png' file, not a directory." );
+		if( !IsInsideAllowedScreenshotRoot( rawPath ) ) {
+			throw AutomationException.Invalid(
+				$"'save_path' must be inside an allowed screenshot directory (Temp, PdmConstants.TemporaryPath, AppData, or {AutomationOptions.ScreenshotDirectoryVariable})." );
+		}
+
+		return fullPath;
+	}
+
+	private static bool IsInsideAllowedScreenshotRoot( string candidatePath )
+	{
+		string?[] allowedRoots =
+		[
+			Path.GetTempPath(),
+			PdmConstants.TemporaryPath,
+			HackPDM.Core.Configuration.AppDataPaths.Data,
+			Environment.GetEnvironmentVariable( AutomationOptions.ScreenshotDirectoryVariable ),
+		];
+
+		foreach( string? rawRoot in allowedRoots ) {
+			if( string.IsNullOrWhiteSpace( rawRoot ) )
+				continue;
+			string root = rawRoot.Trim();
+			if( !Path.IsPathFullyQualified( root ) )
+				continue;
+			if( PwaPaths.IsInsideDirectory( candidatePath, root, allowRoot: false ) )
+				return true;
+		}
+		return false;
+	}
+
+	internal static async Task<object?> CaptureScreenshotAsync( AutomationArgs a, AutomationContext ctx, CancellationToken token )
+	{
+		string? validatedSavePath = a.NonEmpty( "save_path" ) is { } rawPath
+			? ValidateScreenshotSavePath( rawPath, ctx.Registry.Policy )
+			: null;
+
+		(byte[] bgra, int w, int h) = await UiThread.RunAsync( () => {
 			UIElement target = a.NonEmpty( "element_id" ) is { } eid
 				? UiInspector.Resolve( eid )
 				: ( a.Int( "window_id" ) is int wid ? AutomationWindows.Shared.Find( wid ) : AutomationWindows.Shared.MainWindow )?.Content
@@ -349,20 +396,16 @@ internal static partial class UiAutomationCommands
 		}, token );
 
 		byte[] png = await Task.Run( () => PngEncoder.FromBgra( bgra, w, h ), token );
-		string? saved = null;
-		if( a.NonEmpty( "save_path" ) is { } path )
-		{
-			Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) )! );
-			await File.WriteAllBytesAsync( path, png, token );
-			saved = Path.GetFullPath( path );
+		if( validatedSavePath is not null ) {
+			Directory.CreateDirectory( Path.GetDirectoryName( validatedSavePath )! );
+			await File.WriteAllBytesAsync( validatedSavePath, png, token );
 		}
-		return new
-		{
+		return new {
 			mimeType = "image/png",
 			width = w,
 			height = h,
 			bytes = png.Length,
-			savedTo = saved,
+			savedTo = validatedSavePath,
 			base64 = a.Bool( "include_data", true ) ? Convert.ToBase64String( png ) : null,
 		};
 	}
@@ -381,8 +424,7 @@ internal static partial class UiAutomationCommands
 			"Answers an open message box as if its button were clicked.",
 			static s => s.Integer( "id", "Dialog id from dialogs.list (default: newest)" )
 				.String( "result", "Button to press", required: true, @enum: DialogResultValues ),
-			static ( a, _ ) =>
-			{
+			static ( a, _ ) => {
 				AutomationAwareDialogService svc = _dialogService
 					?? throw AutomationException.UiUnavailable( "automation dialog decorator is not active" );
 				DialogResult result = a.RequiredEnum<DialogResult>( "result" );
@@ -397,8 +439,7 @@ internal static partial class UiAutomationCommands
 
 		vm.AddUi( "list", "Live view models",
 			"The view models behind the pages and panels that are open.",
-			static ( _, _ ) => ViewModelAutomation.Discover().Select( static m => new JsonObject
-			{
+			static ( _, _ ) => ViewModelAutomation.Discover().Select( static m => new JsonObject {
 				[ "key" ] = m.Key,
 				[ "page" ] = m.Page,
 				[ "windowId" ] = m.WindowId,
@@ -454,10 +495,8 @@ internal static partial class UiAutomationCommands
 		ops.AddUi( "cancel", "Cancel the running operation",
 			"Cancels the PDM operation in progress.",
 			static s => s.Boolean( "silent", "Cancel without the confirmation notice", @default: true ),
-			static ( a, _ ) =>
-			{
-				if( RequireServices().GetOptional<IOperationReporter>() is { } reporter )
-				{
+			static ( a, _ ) => {
+				if( RequireServices().GetOptional<IOperationReporter>() is { } reporter ) {
 					if( a.Bool( "silent", true )
 						&& reporter.GetType().GetMethod( "CancelSilent", BindingFlags.Instance | BindingFlags.Public ) is { } silentMethod )
 						silentMethod.Invoke( reporter, null );
@@ -469,11 +508,9 @@ internal static partial class UiAutomationCommands
 
 		ops.AddUi( "toggle_pause", "Pause / resume",
 			"Pauses the running PDM operation, or resumes it if paused.",
-			static ( _, _ ) =>
-			{
+			static ( _, _ ) => {
 				if( RequireServices().GetOptional<IOperationReporter>() is { } reporter
-					&& reporter.GetType().GetMethod( "TogglePause", BindingFlags.Instance | BindingFlags.Public ) is { } toggleMethod )
-				{
+					&& reporter.GetType().GetMethod( "TogglePause", BindingFlags.Instance | BindingFlags.Public ) is { } toggleMethod ) {
 					toggleMethod.Invoke( reporter, null );
 				}
 				return new { toggled = true };
@@ -482,8 +519,7 @@ internal static partial class UiAutomationCommands
 		ops.AddUi( "status", "Operation progress",
 			"Progress of the current/last PDM operation and the latest log lines.",
 			static s => s.Integer( "lines", "Recent log lines", @default: 30, minimum: 0, maximum: 1000 ),
-			static ( a, ctx ) => new
-			{
+			static ( a, ctx ) => new {
 				state = ViewModelAutomation.ReadScalarValues( ViewModelAutomation.Get( "StatusDialogViewModel" ) ),
 				log = ctx.Registry.Events
 					.PayloadsSince( Math.Max( 0, ctx.Registry.Events.LastSequence - 5000 ), int.MaxValue, "status.log" )
@@ -511,8 +547,7 @@ internal static partial class UiAutomationCommands
 			using IDisposable _ = capture.Begin();
 			return await work();
 		}, token );
-		return new
-		{
+		return new {
 			result,
 			dialogs = capture.DialogSummaries(),
 			openDialogs = ( _dialogService?.OpenDialogs ?? [] )

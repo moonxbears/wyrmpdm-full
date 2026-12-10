@@ -1,0 +1,2 @@
+N:HackPDM.Core.Ops;Core Ops are internal implementation details and must never be referenced from Full libraries.
+N:System.Net.Http;Direct HTTP namespace access is forbidden in Full libraries.

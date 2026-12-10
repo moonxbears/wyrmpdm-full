@@ -11,24 +11,6 @@ namespace WyrmPDM.Sdk;
 /// </summary>
 public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 {
-	private static readonly OperationDescriptor ResumeDownloadFallbackDescriptor = new(
-		"pdm.execute_resume_download",
-		"transfer",
-		"Resume Interrupted Download",
-		"Resumes a saved interrupted download.",
-		OperationKind.Mutation,
-		PdmOperationCapabilities.RequiresAuth | PdmOperationCapabilities.RequiresWorkspaceLock | PdmOperationCapabilities.SupportsProgress | PdmOperationCapabilities.SupportsPause | PdmOperationCapabilities.OpenWorld,
-		[] );
-
-	private static readonly OperationDescriptor ClearResumableFallbackDescriptor = new(
-		"pdm.clear_resumable_download",
-		"transfer",
-		"Clear Resumable Download",
-		"Clears stored download resume state.",
-		OperationKind.Mutation,
-		PdmOperationCapabilities.Idempotent | PdmOperationCapabilities.RequiresWorkspaceLock,
-		[] );
-
 	private readonly IPdmWorkflowService _inner;
 	private readonly IPdmSessionContext _session;
 	private readonly IPdmPolicyGate _policyGate;
@@ -237,15 +219,13 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 		PdmExecutionPolicy effective = AdapterCallContextFactory.NarrowPolicy( _session.Policy, CallContext.NarrowedPolicy );
 		if( effective.RequirePlanConfirmationToken
 			&& descriptor.Capabilities.HasFlag( PdmOperationCapabilities.RequiresPlanDigest )
-			&& string.IsNullOrWhiteSpace( expectedPlanDigest ) )
-		{
+			&& string.IsNullOrWhiteSpace( expectedPlanDigest ) ) {
 			return PdmResult.Failure(
 				PdmErrorCode.PreconditionFailed,
 				$"Operation '{operationName}' requires ExpectedPlanDigest under the active execution policy." );
 		}
 
-		if( commandGuard is not null )
-		{
+		if( commandGuard is not null ) {
 			PdmResult guard = commandGuard( effective );
 			if( !guard.IsSuccess )
 				return guard;
@@ -256,15 +236,10 @@ public sealed class PolicyGuardedWorkflowService : IWyrmWorkflowClient
 
 	private OperationDescriptor ResolveDescriptor( string operationName )
 	{
-		if( _catalog.TryGet( operationName, out OperationDescriptor descriptor ) )
+		if( this._catalog.TryGet( operationName, out OperationDescriptor descriptor ) )
 			return descriptor;
 
-		return operationName switch
-		{
-			"pdm.execute_resume_download" => ResumeDownloadFallbackDescriptor,
-			"pdm.clear_resumable_download" => ClearResumableFallbackDescriptor,
-			_ => throw new InvalidOperationException( $"Operation '{operationName}' is not registered in IOperationCatalog." ),
-		};
+		throw new InvalidOperationException( $"Operation '{operationName}' is not registered in IOperationCatalog." );
 	}
 
 	private Task<PdmResult<T>> GuardedAsync<T>(

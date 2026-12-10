@@ -3,12 +3,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 using HackPDM.Full.Presentation.Controls;
 using HackPDM.Infrastructure;
-using HackPDM.Presentation.Contracts;
-using HackPDM.Themes;
-using HackPDM.UI.Kernel.Hosting;
 
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -94,26 +92,22 @@ public sealed partial class TreeBranchGuides : Canvas
 		{
 			if( generation != _redrawGeneration )
 				return;
-			if( _redrawCursor == 0 && _redrawSnapshot.Count == 0 )
-			{
+			if( _redrawCursor == 0 && _redrawSnapshot.Count == 0 ) {
 				foreach( KeyValuePair<TreeBranchGuides, object> kv in ActiveControls )
 					_redrawSnapshot.Add( kv.Key );
 			}
 
 			Stopwatch sw = Stopwatch.StartNew();
 			int processed = 0;
-			while( _redrawCursor < _redrawSnapshot.Count )
-			{
+			while( _redrawCursor < _redrawSnapshot.Count ) {
 				if( generation != _redrawGeneration )
 					return;
-				if( processed > 0 && dispatcherQueue is not null && sw.ElapsedMilliseconds >= RedrawSliceBudgetMs )
-				{
+				if( processed > 0 && dispatcherQueue is not null && sw.ElapsedMilliseconds >= RedrawSliceBudgetMs ) {
 					EnqueueSlice( dispatcherQueue );
 					return;
 				}
 				TreeBranchGuides control = _redrawSnapshot[ _redrawCursor++ ];
-				if( control.IsLoaded )
-				{
+				if( control.IsLoaded ) {
 					control.RedrawFromTree();
 					processed++;
 				}
@@ -127,6 +121,7 @@ public sealed partial class TreeBranchGuides : Canvas
 	private static readonly object NoChevronSentinel = new();
 	private static readonly SolidColorBrush PassiveFallbackBrush = new( Color.FromArgb( 255, 140, 140, 140 ) );
 	private static readonly SolidColorBrush ActiveFallbackBrush = new( Color.FromArgb( 255, 76, 194, 255 ) );
+	private static int s_loggedTransformFailure;
 
 	public static readonly DependencyProperty NodeDataProperty = DependencyProperty.Register(
 		nameof( NodeData ), typeof( TreeData ), typeof( TreeBranchGuides ),
@@ -150,21 +145,18 @@ public sealed partial class TreeBranchGuides : Canvas
 	private CachedDrawKey? _lastDrawKey;
 	private bool _redrawQueued;
 
-	public TreeData? NodeData
-	{
-		get => (TreeData?)GetValue( NodeDataProperty );
+	public TreeData? NodeData {
+		get => ( TreeData? )GetValue( NodeDataProperty );
 		set => SetValue( NodeDataProperty, value );
 	}
 
-	public int BranchRevision
-	{
-		get => (int)GetValue( BranchRevisionProperty );
+	public int BranchRevision {
+		get => ( int )GetValue( BranchRevisionProperty );
 		set => SetValue( BranchRevisionProperty, value );
 	}
 
-	public double IndentWidth
-	{
-		get => (double)GetValue( IndentWidthProperty );
+	public double IndentWidth {
+		get => ( double )GetValue( IndentWidthProperty );
 		set => SetValue( IndentWidthProperty, value );
 	}
 
@@ -175,15 +167,13 @@ public sealed partial class TreeBranchGuides : Canvas
 		VerticalAlignment = VerticalAlignment.Stretch;
 		IsHitTestVisible = false;
 
-		Loaded += ( _, _ ) =>
-		{
+		Loaded += ( _, _ ) => {
 			_cachedItem = this.FindAncestor<TreeViewItem>();
 			SetSubscribed( true );
 			RegisterInTreeState();
 			QueueRedraw();
 		};
-		Unloaded += ( _, _ ) =>
-		{
+		Unloaded += ( _, _ ) => {
 			_cachedItem = null;
 			_lastDrawKey = null;
 			SetSubscribed( false );
@@ -216,40 +206,15 @@ public sealed partial class TreeBranchGuides : Canvas
 
 	private static (Brush Passive, Brush Active) RefreshThemeBrushes( TreeRenderState state, bool force )
 	{
-		if( force || state.PassiveBrush is null )
-		{
+		if( force || state.PassiveBrush is null ) {
 			state.PassiveBrush = ThemeResources.GetBrush(
 				"TextFillColorSecondaryBrush", PassiveFallbackBrush, "DividerStrokeColorDefaultBrush" );
 		}
-		if( force || state.ActiveBrush is null )
-		{
+		if( force || state.ActiveBrush is null ) {
 			state.ActiveBrush = ThemeResources.GetBrush(
 				"AccentTextFillColorPrimaryBrush", ActiveFallbackBrush, "AccentFillColorDefaultBrush" );
 		}
 		return (state.PassiveBrush, state.ActiveBrush);
-	}
-
-	/// <summary>Persists the branch-line preference and redraws <paramref name="tree"/> with it.</summary>
-	public static void SaveShowLines( TreeView tree, bool show, TreeViewNode? selectedNode )
-	{
-		if( !HackAppHost.TryGetServices( out var sp ) || sp?.GetOptional<FullThemeService>() is not { } theme )
-		{
-			RefreshTree( tree, showLines: show, selectedNode: selectedNode, updateSelection: true );
-			return;
-		}
-		bool changed = theme.ShowTreeBranchLines != show;
-		theme.SetShowTreeBranchLines( show );
-		sp.GetOptional<IUiConfigStore>()?.SaveSafe();
-		if( !changed )
-			RefreshTree( tree, showLines: show, selectedNode: selectedNode, updateSelection: true );
-	}
-
-	/// <summary>Expands or collapses every node of <paramref name="tree"/>, then redraws its guides.</summary>
-	public static void SetAllExpanded( TreeView tree, bool expanded, TreeViewNode? selectedNode, Action? afterChange = null )
-	{
-		tree.SetAllExpanded( expanded );
-		afterChange?.Invoke();
-		RefreshTree( tree, selectedNode: selectedNode, updateSelection: true );
 	}
 
 	private static void OnNodeDataChanged( DependencyObject d, DependencyPropertyChangedEventArgs e )
@@ -278,8 +243,7 @@ public sealed partial class TreeBranchGuides : Canvas
 	private void OnNodePropertyChanged( object? sender, PropertyChangedEventArgs e )
 	{
 		if( e.PropertyName is nameof( TreeData.BranchRevision ) or nameof( TreeData.IsExpanded )
-			or nameof( TreeData.IsLastSibling ) or nameof( TreeData.AncestorContinuations ) )
-		{
+			or nameof( TreeData.IsLastSibling ) or nameof( TreeData.AncestorContinuations ) ) {
 			QueueRedraw();
 		}
 	}
@@ -330,8 +294,7 @@ public sealed partial class TreeBranchGuides : Canvas
 
 	private void HideUnusedRects( int usedCount )
 	{
-		for( int i = usedCount; i < _rectPool.Count; i++ )
-		{
+		for( int i = usedCount; i < _rectPool.Count; i++ ) {
 			if( _rectPool[ i ].Visibility != Visibility.Collapsed )
 				_rectPool[ i ].Visibility = Visibility.Collapsed;
 		}
@@ -339,22 +302,19 @@ public sealed partial class TreeBranchGuides : Canvas
 
 	private void Redraw()
 	{
-		if( NodeData is not { Node: { } node } data )
-		{
+		if( NodeData is not { Node: { } node } data ) {
 			ClearGuides();
 			return;
 		}
 		TreeViewItem? item = _cachedItem ??= this.FindAncestor<TreeViewItem>();
 		TreeView? tree = data.ParentTree ?? _registeredTree ?? ( item ?? (DependencyObject)this ).FindAncestor<TreeView>();
 		double rowHeight = item is not null && item.ActualHeight > 0 ? item.ActualHeight : ActualHeight;
-		if( item is null || tree is null || rowHeight <= 0 )
-		{
+		if( item is null || tree is null || rowHeight <= 0 ) {
 			ClearGuides();
 			return;
 		}
 		TreeRenderState state = TreeStates.GetOrCreateValue( tree );
-		if( !state.ShowLines || !TryMeasureOrigin( item, out Point originInItem ) )
-		{
+		if( !state.ShowLines || !TryMeasureOrigin( item, out Point originInItem ) ) {
 			ClearGuides();
 			return;
 		}
@@ -394,8 +354,7 @@ public sealed partial class TreeBranchGuides : Canvas
 
 		TreeBranchGeometry.ComputeSegments( in geometry, rowAncestors, selectedAncestors, _segmentScratch );
 		int usedRects = 0;
-		for( int i = 0; i < _segmentScratch.Count; i++ )
-		{
+		for( int i = 0; i < _segmentScratch.Count; i++ ) {
 			BranchRectSpec seg = _segmentScratch[ i ];
 			PlaceRect( ref usedRects, seg.Left, seg.Top, seg.Width, seg.Height, seg.IsActive ? activeBrush : passiveBrush, seg.Opacity );
 		}
@@ -404,13 +363,14 @@ public sealed partial class TreeBranchGuides : Canvas
 
 	private bool TryMeasureOrigin( TreeViewItem item, out Point originInItem )
 	{
-		try
-		{
-			originInItem = TransformToVisual( item ).TransformPoint( default );
+		try {
+			originInItem = this.TransformToVisual( item ).TransformPoint( default );
 			return true;
-		}
-		catch
-		{
+		} catch( ArgumentException ) {
+			originInItem = default;
+			return false;
+		} catch( Exception ex ) {
+			LogTransformWarningOnce( "Measuring branch guide origin failed", ex );
 			originInItem = default;
 			return false;
 		}
@@ -419,35 +379,37 @@ public sealed partial class TreeBranchGuides : Canvas
 	private static bool UpdateMeasuredGeometry( TreeRenderState state, TreeViewItem item, TreeData data, int depth, double contentStartX )
 	{
 		bool changed = false;
-		if( depth == 0 )
-		{
-			if( state.BaseContentOriginX is null || Math.Abs( state.BaseContentOriginX.Value - contentStartX ) > 0.5 )
-			{
+		if( depth == 0 ) {
+			if( state.BaseContentOriginX is null || Math.Abs( state.BaseContentOriginX.Value - contentStartX ) > 0.5 ) {
 				state.BaseContentOriginX = contentStartX;
 				changed = true;
 			}
 			if( state.BaseChevronCenterX is null && data.HasSubfolders
-				&& GetCachedChevron( item ) is { ActualWidth: > 0, Visibility: Visibility.Visible } chevron )
-			{
-				try
-				{
+				&& GetCachedChevron( item ) is { ActualWidth: > 0, Visibility: Visibility.Visible } chevron ) {
+				try {
 					Point chevPos = chevron.TransformToVisual( item ).TransformPoint( default );
 					state.BaseChevronCenterX = chevPos.X + chevron.ActualWidth / 2.0;
 					changed = true;
+				} catch( ArgumentException ) {
+				} catch( Exception ex ) {
+					LogTransformWarningOnce( "Measuring branch guide chevron position failed", ex );
 				}
-				catch { }
 			}
-		}
-		else if( state.BaseContentOriginX is double baseOrig && contentStartX > baseOrig + 4.0 )
-		{
+		} else if( state.BaseContentOriginX is double baseOrig && contentStartX > baseOrig + 4.0 ) {
 			double detected = ( contentStartX - baseOrig ) / depth;
-			if( state.DetectedIndent is null || Math.Abs( state.DetectedIndent.Value - detected ) > 0.5 )
-			{
+			if( state.DetectedIndent is null || Math.Abs( state.DetectedIndent.Value - detected ) > 0.5 ) {
 				state.DetectedIndent = detected;
 				changed = true;
 			}
 		}
 		return changed;
+	}
+
+	private static void LogTransformWarningOnce( string context, Exception ex )
+	{
+		if( Interlocked.Exchange( ref s_loggedTransformFailure, 1 ) == 0 ) {
+			HackLogger.Warn( nameof( TreeBranchGuides ), $"{context}: {ex.Message}", ex );
+		}
 	}
 
 	private static IReadOnlyList<BranchAncestorNode> FillAncestorChain( TreeViewNode node, int depth, List<BranchAncestorNode> buffer )
@@ -458,8 +420,7 @@ public sealed partial class TreeBranchGuides : Canvas
 			buffer.Capacity = required;
 		for( int i = 0; i < required; i++ )
 			buffer.Add( default );
-		for( TreeViewNode? cur = node; cur is { Depth: >= 0 }; cur = cur.Parent )
-		{
+		for( TreeViewNode? cur = node; cur is { Depth: >= 0 }; cur = cur.Parent ) {
 			if( cur.Depth <= depth )
 				buffer[ cur.Depth ] = new BranchAncestorNode( cur, cur.Parent, cur.LinkedData.SiblingIndex );
 		}
@@ -470,8 +431,7 @@ public sealed partial class TreeBranchGuides : Canvas
 	{
 		int depth = maxDepth ?? node.Depth;
 		BranchAncestorNode[] chain = new BranchAncestorNode[ depth + 1 ];
-		for( TreeViewNode? cur = node; cur is { Depth: >= 0 }; cur = cur.Parent )
-		{
+		for( TreeViewNode? cur = node; cur is { Depth: >= 0 }; cur = cur.Parent ) {
 			if( cur.Depth <= depth )
 				chain[ cur.Depth ] = new BranchAncestorNode( cur, cur.Parent, cur.LinkedData.SiblingIndex );
 		}
@@ -483,7 +443,7 @@ public sealed partial class TreeBranchGuides : Canvas
 		if( ChevronCache.TryGetValue( item, out object? cached ) )
 			return cached as FrameworkElement;
 		FrameworkElement? found = FindDescendantByName( item, "ExpandCollapseChevron" );
-		ChevronCache.AddOrUpdate( item, (object?)found ?? NoChevronSentinel );
+		ChevronCache.AddOrUpdate( item, ( object? )found ?? NoChevronSentinel );
 		return found;
 	}
 
@@ -492,13 +452,10 @@ public sealed partial class TreeBranchGuides : Canvas
 		if( width <= 0 || height <= 0 )
 			return;
 		Rectangle rect;
-		if( usedCount < _rectPool.Count )
-		{
+		if( usedCount < _rectPool.Count ) {
 			rect = _rectPool[ usedCount ];
 			rect.Visibility = Visibility.Visible;
-		}
-		else
-		{
+		} else {
 			rect = new Rectangle { IsHitTestVisible = false };
 			_rectPool.Add( rect );
 			Children.Add( rect );
@@ -521,8 +478,7 @@ public sealed partial class TreeBranchGuides : Canvas
 	private static FrameworkElement? FindDescendantByName( DependencyObject root, string name )
 	{
 		int count = VisualTreeHelper.GetChildrenCount( root );
-		for( int i = 0; i < count; i++ )
-		{
+		for( int i = 0; i < count; i++ ) {
 			DependencyObject child = VisualTreeHelper.GetChild( root, i );
 			if( child is FrameworkElement fe && fe.Name == name )
 				return fe;

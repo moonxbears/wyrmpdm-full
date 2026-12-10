@@ -37,7 +37,11 @@ jobs:
           test -z "$(git -C deps/lite status --porcelain)"
 
           SUB_SHA="$(git -C deps/lite rev-parse HEAD)"
-          git -C deps/lite fetch --depth=50 origin wyrmpdm-lite
+          if [ "$(git -C deps/lite rev-parse --is-shallow-repository)" = "true" ]; then
+            git -C deps/lite fetch --unshallow origin wyrmpdm-lite
+          else
+            git -C deps/lite fetch origin wyrmpdm-lite
+          fi
           git -C deps/lite merge-base --is-ancestor "$SUB_SHA" origin/wyrmpdm-lite
 
           diff -u deps/lite/global.json global.json

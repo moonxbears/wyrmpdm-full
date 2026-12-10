@@ -1,4 +1,4 @@
-"""Tier 4 real-world end-to-end workload scenarios (TEST_INFRA.md § 3.4)."""
+"""Tier 4 real-world end-to-end workload scenarios (tests/e2e/README.md)."""
 
 from __future__ import annotations
 

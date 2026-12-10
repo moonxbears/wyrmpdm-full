@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using HackPDM.Controls;
@@ -24,6 +25,8 @@ using HackPDM.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
+using Windows.UI;
+
 namespace HackPDM.Full.SmokeTests;
 
 /// <summary>Full edition smoke-test extension adding Dependency Graph, Theme Editor, Typography, PiP, SmoothScroll, BranchGuides, and File Types checks.</summary>
@@ -31,21 +34,23 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 {
 	public bool ShouldSkipVisualCapture( out string reason )
 	{
-		if( CoreSmokeContext.Env( FullThemeService.SmokeThemeVariable ) is { Length: > 0 } theme )
-		{
+		if( CoreSmokeContext.Env( FullThemeService.SmokeThemeVariable ) is { Length: > 0 } theme ) {
 			reason = $"skipped in {theme} theme capture";
 			return true;
 		}
+
 		reason = string.Empty;
 		return false;
 	}
 
 	public IReadOnlyList<(string Name, Func<CoreSmokeContext, Task<string>> Run)> GetExtraSteps()
-		=>
+	{
+		return
 		[
 			("dependency graph & themes", DependencyGraphAndThemesStepAsync),
 			("full behaviors & file types", FullBehaviorsAndFileTypesStepAsync),
 		];
+	}
 
 	public async Task<string> CaptureAccessibilityShotsAsync( CoreSmokeContext ctx, HackFileManagerView page )
 	{
@@ -117,8 +122,10 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 		double X( string name ) => graph.Layout.Nodes.First( n => n.Node.Name == name ).X;
 		async Task VerifyViewAsync( GraphDirection? dir, string select, string what, params string[] names )
 		{
-			if( dir is GraphDirection d )
+			if( dir is GraphDirection d ) {
 				page.SetDirection( d );
+			}
+
 			page.SelectEntries( select );
 			await ctx.WaitUntil( () => Shown().SetEquals( names ) && page.PendingLoad is { IsCompleted: true }, what, Dump );
 			await ctx.WaitStable( () => graph.Layout.Nodes.Count + page.Roots.Count * 1000 );
@@ -149,10 +156,10 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 
 		await VerifyViewAsync( null, "frame.slddrw", "children of frame.slddrw",
 			"frame.slddrw", "frame.sldasm", "arm.sldasm", "bolt.sldprt", "plate.sldprt" );
-		var before = graph.View;
+		(double Zoom, double X, double Y) before = graph.View;
 		graph.ZoomBy( 2 );
 		graph.PanBy( 30, -20 );
-		var after = graph.View;
+		(double Zoom, double X, double Y) after = graph.View;
 		CoreSmokeContext.Require( Math.Abs( after.Zoom - Math.Min( before.Zoom * 2, NodeGraphView.MaxZoom ) ) <= 1e-6,
 			$"zoom {before.Zoom} -> {after.Zoom}" );
 		graph.Fit();
@@ -171,18 +178,19 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 		foreach( string expected in (string[])[
 			"frame.sldasm", "SolidWorks assembly", "1 version", "Not checked out",
 			@"root\Projects\Assembly", "2 files: arm.sldasm, bolt.sldprt", "frame.slddrw",
-		] )
+		] ) {
 			CoreSmokeContext.Require( card.Contains( expected ), $"info card lacks '{expected}': {card}" );
+		}
 
-		foreach( var (tab, count, expected, what) in ((string, Func<int>, int, string)[])[
-			( "Dependents", () => page.ChildRows.Count, 2, "Dependents table: arm and bolt" ),
-			( "Where Used", () => page.ParentRows.Count, 1, "Where Used table: frame.slddrw" ),
-			( "History", () => page.HistoryRows.Count, 1, "History table again" ),
-		] )
-		{
+		foreach( (string tab, Func<int> count, int expected, string what) in ((string, Func<int>, int, string)[])[
+			("Dependents", () => page.ChildRows.Count, 2, "Dependents table: arm and bolt"),
+			("Where Used", () => page.ParentRows.Count, 1, "Where Used table: frame.slddrw"),
+			("History", () => page.HistoryRows.Count, 1, "History table again"),
+		] ) {
 			page.ShowDetailTab( tab );
 			await ctx.WaitUntil( () => count() == expected, what, () => $"{count()} rows" );
 		}
+
 		await ctx.WaitUntil( () => page.DetailsText.StartsWith( "no preview" ), "preview looked up", () => page.DetailsText );
 
 		string shot = await ctx.SaveScreenshotAsync( page ) + await ThemeChecksAsync( ctx, page, frameAsm );
@@ -199,23 +207,27 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 		ResourceDictionary resources = Application.Current.Resources;
 		FrameworkElement root = ctx.WindowRoot;
 
-		uint Argb( string key ) => ( (SolidColorBrush)resources[ key ] ).Color is var c
-			? (uint)c.A << 24 | (uint)c.R << 16 | (uint)c.G << 8 | c.B : 0;
+		uint Argb( string key )
+		{
+			Color c = ( (SolidColorBrush)resources[ key ] ).Color;
+			return (uint)c.A << 24 | (uint)c.R << 16 | (uint)c.G << 8 | c.B;
+		}
+
 		double Corner( string key ) => ( (CornerRadius)resources[ key ] ).TopLeft;
 		void Check( bool ok, string what ) => CoreSmokeContext.Require( ok, $"{theme.Palette} + {theme.Form}: {what}" );
 		void CheckNoRestart( string why ) => Check( !theme.NeedsRestart && !theme.StyleNeedsRestart, why );
 		void CheckColors( AppPalette p, AppForm f, bool checkBrushes = true )
 		{
-			if( checkBrushes )
-			{
-				foreach( var (key, argb) in p.Brushes )
+			if( checkBrushes ) {
+				foreach( (string key, uint argb) in p.Brushes ) {
 					Check( Argb( key ) == argb, $"{key} is {Argb( key ):X8}, the preset says {argb:X8}" );
+				}
 			}
+
 			Check( Argb( FullThemeService.PanelStrokeKey ) == ThemePresets.PanelStroke( p, f ), "panel border color" );
 		}
 
-		if( CoreSmokeContext.Env( FullThemeService.SmokeThemeVariable ) is { Length: > 0 } startup )
-		{
+		if( CoreSmokeContext.Env( FullThemeService.SmokeThemeVariable ) is { Length: > 0 } startup ) {
 			AppPalette p = ThemePresets.Palette( theme.Palette );
 			AppForm f = ThemePresets.Form( theme.Form );
 			Check( $"{theme.Palette}:{theme.Form}" == startup, $"started as {theme.Palette}:{theme.Form}, asked for {startup}" );
@@ -242,12 +254,11 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 		bool startupDark = Application.Current.RequestedTheme == ApplicationTheme.Dark;
 		List<string> seen = [];
 
-		foreach( var (palette, form) in ((PaletteName, FormName)[])[
-			( PaletteName.NavyBlue, FormName.Fancy ),
-			( PaletteName.Light, FormName.Modern ),
-			( PaletteName.Dark, FormName.Compact ),
-		] )
-		{
+		foreach( (PaletteName palette, FormName form) in ((PaletteName, FormName)[])[
+			(PaletteName.NavyBlue, FormName.Fancy),
+			(PaletteName.Light, FormName.Modern),
+			(PaletteName.Dark, FormName.Compact),
+		] ) {
 			theme.SetPalette( palette );
 			theme.SetForm( form );
 			AppPalette p = ThemePresets.Palette( palette );
@@ -256,7 +267,7 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 				$"{palette} + {form} graph drawn",
 				() => $"{graph.Theme.Palette.Name} + {graph.Theme.Form.Name}, {graph.Layout.Nodes.Count} boxes" );
 			Check( graph.SelectedNode?.Id == fileId && page.DetailsOpen, "the clicked file's details were lost" );
-			var box = graph.Layout.Find( fileId )!;
+			NodeBox box = graph.Layout.Find( fileId )!;
 			Check( Math.Abs( box.Width - GraphLayout.BoxSize( box.Node.Size, graph.Theme.Form.Layout ).Width ) < 0.01,
 				"graph box size" );
 			bool live = p.IsDark == startupDark;
@@ -291,16 +302,22 @@ public sealed class FullSmokeExtension : ICoreSmokeExtension
 		CoreSmokeContext.Require( theme.ShowTreeBranchLines == !initialLines, "branch lines did not toggle" );
 		theme.SetShowTreeBranchLines( initialLines, persistImmediately: false );
 
-		using var windowCts = new System.Threading.CancellationTokenSource( TimeSpan.FromSeconds( 15 ) );
-		var created = await WindowHelper.TryCreateWindowAndPageAsync<OdooFileTypeManagerView>(
+		using CancellationTokenSource windowCts = new( TimeSpan.FromSeconds( 15 ) );
+		(OdooFileTypeManagerView Page, Window Window)? created = await WindowHelper.TryCreateWindowAndPageAsync<OdooFileTypeManagerView>(
 			presetName: FullWindowPresetKeys.OdooFileTypeManagerView,
 			ct: windowCts.Token );
 		CoreSmokeContext.Require( created is not null, "OdooFileTypeManagerView window failed to open" );
-		var (fileTypesPage, fileTypesWindow) = created!.Value;
+		(OdooFileTypeManagerView fileTypesPage, Window fileTypesWindow) = created!.Value;
 		fileTypesPage.StoreWindowInstance( fileTypesWindow );
-		await ctx.WaitUntil( () => fileTypesPage.IsLoaded && fileTypesPage.ViewModel.FilteredTypes.Count >= 0,
+		await ctx.WaitUntil(
+			() => fileTypesPage.IsLoaded && fileTypesPage.ViewModel.CountSummaryText.Length > 0,
 			"OdooFileTypeManagerView loaded" );
-		await fileTypesPage.ViewModel.LoadFromCacheAsync();
+		string initialScanStatus = fileTypesPage.ViewModel.UnknownScanStatusText;
+		await fileTypesPage.ViewModel.RefreshCommand.ExecuteAsync( null );
+		await fileTypesPage.ViewModel.ScanVaultCommand.ExecuteAsync( null );
+		CoreSmokeContext.Require(
+			!string.Equals( fileTypesPage.ViewModel.UnknownScanStatusText, initialScanStatus, StringComparison.Ordinal ),
+			$"OdooFileTypeManagerView UnknownScanStatusText did not transition after scan: '{fileTypesPage.ViewModel.UnknownScanStatusText}'" );
 		int typeCount = fileTypesPage.ViewModel.FilteredTypes.Count;
 		int filterCount = fileTypesPage.ViewModel.FilteredEntryFilters.Count;
 		fileTypesWindow.Close();

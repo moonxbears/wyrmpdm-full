@@ -4,8 +4,10 @@ using System.Text.Json;
 
 using HackPDM.Adapters.Common;
 using HackPDM.Adapters.Mcp;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -42,6 +44,12 @@ public sealed class McpAdapterTests
 		Assert.True( graphTool.InputSchema.TryGetProperty( "properties", out JsonElement graphProps ) );
 		Assert.True( graphProps.TryGetProperty( "direction", out JsonElement dirProp ) );
 		Assert.True( dirProp.TryGetProperty( "enum", out _ ) );
+
+		Tool resumeTool = Assert.Single( allTools, static t => t.Name == "pdm_execute_resume_download" );
+		Assert.False( resumeTool.Annotations!.ReadOnlyHint );
+		Tool clearResumeTool = Assert.Single( allTools, static t => t.Name == "pdm_clear_resumable_download" );
+		Assert.False( clearResumeTool.Annotations!.ReadOnlyHint );
+		Assert.True( clearResumeTool.Annotations.IdempotentHint );
 	}
 
 	[Fact]
@@ -58,8 +66,7 @@ public sealed class McpAdapterTests
 
 		IReadOnlyList<Tool> readOnlyTools = adapter.ListVisibleTools( readOnlyPolicy );
 		Assert.NotEmpty( readOnlyTools );
-		foreach( Tool tool in readOnlyTools )
-		{
+		foreach( Tool tool in readOnlyTools ) {
 			Assert.True( adapter.TryResolveOperation( tool.Name, out OperationDescriptor desc ) );
 			Assert.NotEqual( OperationKind.Mutation, desc.Kind );
 			Assert.True( desc.Capabilities.HasFlag( PdmOperationCapabilities.ReadOnly ) );
@@ -67,6 +74,8 @@ public sealed class McpAdapterTests
 		Assert.Contains( readOnlyTools, static t => t.Name == "pdm_plan_checkout" );
 		Assert.Contains( readOnlyTools, static t => t.Name == "pdm_dependency_graph" );
 		Assert.DoesNotContain( readOnlyTools, static t => t.Name == "pdm_execute_checkout" );
+		Assert.DoesNotContain( readOnlyTools, static t => t.Name == "pdm_execute_resume_download" );
+		Assert.DoesNotContain( readOnlyTools, static t => t.Name == "pdm_clear_resumable_download" );
 
 		McpServerLaunchOptions noDestructiveOpts = McpServerLaunchOptions.Parse( [ "--http", "--bind", "127.0.0.1:5190", "--no-destructive", "--token", "tok" ] );
 		PdmExecutionPolicy noDestructivePolicy = noDestructiveOpts.BuildEffectivePolicy();
@@ -221,6 +230,15 @@ public sealed class McpAdapterTests
 			} );
 		Assert.False( permOk.IsError ?? false );
 
+		// Canonical resume operations dispatch cleanly through McpToolExecutor
+		CallToolResult resumeOk = await client.CallToolAsync( "pdm_execute_resume_download" );
+		Assert.False( resumeOk.IsError ?? false );
+		Assert.Contains( "pdm.execute_resume_download", workflow.InvokedOperations );
+
+		CallToolResult clearResumeOk = await client.CallToolAsync( "pdm_clear_resumable_download" );
+		Assert.False( clearResumeOk.IsError ?? false );
+		Assert.Contains( "pdm.clear_resumable_download", workflow.InvokedOperations );
+
 		// Resources & templates
 		IList<McpClientResource> resources = await client.ListResourcesAsync();
 		Assert.Contains( resources, static r => r.Uri == McpResourceHandler.SessionStatusUri );
@@ -264,8 +282,7 @@ public sealed class McpAdapterTests
 			.Build();
 
 		// 1. ReadOnly server filters Mutation tools out of tools/list AND blocks tools/call if invoked directly
-		await using( InMemoryMcpPair readOnlyPair = await InMemoryMcpPair.CreateAsync( host, PdmExecutionPolicy.ReadOnlyDefault ) )
-		{
+		await using( InMemoryMcpPair readOnlyPair = await InMemoryMcpPair.CreateAsync( host, PdmExecutionPolicy.ReadOnlyDefault ) ) {
 			IList<McpClientTool> listed = await readOnlyPair.Client.ListToolsAsync();
 			Assert.DoesNotContain( listed, static t => t.Name == "pdm_execute_checkout" );
 
@@ -273,12 +290,11 @@ public sealed class McpAdapterTests
 				"pdm_execute_checkout",
 				new Dictionary<string, object?> { [ "entryIds" ] = new[] { 1 } } );
 			Assert.True( denied.IsError );
-			Assert.Contains( "policy_denied", ( (TextContentBlock)denied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+			Assert.Contains( "policy_denied", ( ( TextContentBlock )denied.Content[ 0 ] ).Text, StringComparison.Ordinal );
 		}
 
 		// 2. NoDestructive blocks Overwrite on execute_download_versions while allowing Skip
-		await using( InMemoryMcpPair noDestructPair = await InMemoryMcpPair.CreateAsync( host, PdmExecutionPolicy.HeadlessSafeDefault ) )
-		{
+		await using( InMemoryMcpPair noDestructPair = await InMemoryMcpPair.CreateAsync( host, PdmExecutionPolicy.HeadlessSafeDefault ) ) {
 			CallToolResult overwriteDenied = await noDestructPair.Client.CallToolAsync(
 				"pdm_execute_download_versions",
 				new Dictionary<string, object?>
@@ -287,7 +303,7 @@ public sealed class McpAdapterTests
 					[ "conflictResolution" ] = "Overwrite",
 				} );
 			Assert.True( overwriteDenied.IsError );
-			Assert.Contains( "policy_denied", ( (TextContentBlock)overwriteDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+			Assert.Contains( "policy_denied", ( ( TextContentBlock )overwriteDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
 
 			CallToolResult skipAllowed = await noDestructPair.Client.CallToolAsync(
 				"pdm_execute_download_versions",
@@ -326,7 +342,7 @@ public sealed class McpAdapterTests
 				[ "overwriteLocalModified" ] = true,
 			} );
 		Assert.True( getLatestDenied.IsError );
-		Assert.Contains( "policy_denied", ( (TextContentBlock)getLatestDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+		Assert.Contains( "policy_denied", ( ( TextContentBlock )getLatestDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
 		Assert.DoesNotContain( "pdm.execute_get_latest", workflow.InvokedOperations );
 
 		CallToolResult unCheckoutDenied = await pair.Client.CallToolAsync(
@@ -337,7 +353,7 @@ public sealed class McpAdapterTests
 				[ "revertLocalChanges" ] = true,
 			} );
 		Assert.True( unCheckoutDenied.IsError );
-		Assert.Contains( "policy_denied", ( (TextContentBlock)unCheckoutDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+		Assert.Contains( "policy_denied", ( ( TextContentBlock )unCheckoutDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
 		Assert.DoesNotContain( "pdm.execute_uncheckout", workflow.InvokedOperations );
 
 		CallToolResult downloadDenied = await pair.Client.CallToolAsync(
@@ -348,7 +364,7 @@ public sealed class McpAdapterTests
 				[ "conflictResolution" ] = "Overwrite",
 			} );
 		Assert.True( downloadDenied.IsError );
-		Assert.Contains( "policy_denied", ( (TextContentBlock)downloadDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
+		Assert.Contains( "policy_denied", ( ( TextContentBlock )downloadDenied.Content[ 0 ] ).Text, StringComparison.Ordinal );
 		Assert.DoesNotContain( "pdm.execute_download_versions", workflow.InvokedOperations );
 
 		CallToolResult getLatestOk = await pair.Client.CallToolAsync(

@@ -15,6 +15,7 @@ public sealed record AutomationOptions
 	public const string ReadOnlyVariable = "HACKPDM_AUTOMATION_READONLY";
 	public const string NoDestructiveVariable = "HACKPDM_AUTOMATION_NO_DESTRUCTIVE";
 	public const string DenyVariable = "HACKPDM_AUTOMATION_DENY";
+	public const string ScreenshotDirectoryVariable = "HACKPDM_AUTOMATION_SCREENSHOT_DIR";
 
 	public const string EnabledSetting = "AutomationBridgeEnabled";
 	public const string ReadOnlySetting = "AutomationReadOnly";
@@ -43,8 +44,7 @@ public sealed record AutomationOptions
 
 		bool Flag( string variable, string? settingKey )
 		{
-			if( Env( variable ) is { } v )
-			{
+			if( Env( variable ) is { } v ) {
 				if( TryParseBoolFlag( v, out bool parsed ) )
 					return parsed;
 				HackLogger.Warn( "Automation", $"Ignoring unrecognized boolean value '{v}' in {variable}; expected true/false/1/0." );
@@ -54,8 +54,7 @@ public sealed record AutomationOptions
 		}
 
 		string pipeName = DefaultPipeName();
-		if( Env( PipeVariable ) is { } rawPipe )
-		{
+		if( Env( PipeVariable ) is { } rawPipe ) {
 			if( IsValidPipeName( rawPipe ) )
 				pipeName = rawPipe;
 			else
@@ -63,20 +62,14 @@ public sealed record AutomationOptions
 		}
 
 		string token;
-		if( Env( TokenVariable ) is { } rawToken )
-		{
-			if( rawToken.Length >= 16 )
-			{
+		if( Env( TokenVariable ) is { } rawToken ) {
+			if( rawToken.Length >= 16 ) {
 				token = rawToken;
-			}
-			else
-			{
+			} else {
 				HackLogger.Warn( "Automation", $"{TokenVariable} is shorter than 16 characters; generating an ephemeral token instead." );
 				token = NewToken();
 			}
-		}
-		else
-		{
+		} else {
 			token = NewToken();
 		}
 
@@ -84,13 +77,11 @@ public sealed record AutomationOptions
 			? deny.Split( [ ',', ';' ], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries )
 			: [];
 
-		return new AutomationOptions
-		{
+		return new AutomationOptions {
 			BridgeEnabled = Flag( EnabledVariable, EnabledSetting ),
 			PipeName = pipeName,
 			Token = token,
-			Policy = new AutomationPolicy
-			{
+			Policy = new AutomationPolicy {
 				ReadOnly = Flag( ReadOnlyVariable, ReadOnlySetting ),
 				AllowDestructive = !Flag( NoDestructiveVariable, NoDestructiveSetting ),
 				Denied = new HashSet<string>( deniedItems, StringComparer.OrdinalIgnoreCase ),
@@ -102,16 +93,12 @@ public sealed record AutomationOptions
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( discoveryDirectory );
 		Directory.CreateDirectory( discoveryDirectory );
-		if( !OperatingSystem.IsWindows() )
-		{
-			try
-			{
+		if( !OperatingSystem.IsWindows() ) {
+			try {
 				File.SetUnixFileMode(
 					discoveryDirectory,
 					UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute );
-			}
-			catch( Exception ex )
-			{
+			} catch( Exception ex ) {
 				HackLogger.Warn( "Automation", $"Could not set restrictive permissions on '{discoveryDirectory}': {ex.Message}", ex );
 			}
 		}
@@ -121,19 +108,15 @@ public sealed record AutomationOptions
 	{
 		if( string.IsNullOrWhiteSpace( discoveryDirectory ) || !Directory.Exists( discoveryDirectory ) )
 			return;
-		try
-		{
-			foreach( string file in Directory.EnumerateFiles( discoveryDirectory, "bridge-*" ) )
-			{
+		try {
+			foreach( string file in Directory.EnumerateFiles( discoveryDirectory, "bridge-*" ) ) {
 				string fileName = Path.GetFileName( file );
 				if( !TryParseDiscoveryPid( fileName, out int pid ) )
 					continue;
 				if( pid != Environment.ProcessId && !IsProcessAlive( pid ) )
 					AtomicFileStore.TryDelete( file );
 			}
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( "Automation", $"Could not clean stale discovery files in '{discoveryDirectory}': {ex.Message}", ex );
 		}
 	}
@@ -152,8 +135,7 @@ public sealed record AutomationOptions
 		string suffix = rest[ dot.. ];
 		if( !suffix.Equals( ".json", StringComparison.OrdinalIgnoreCase )
 			&& !suffix.StartsWith( ".json.", StringComparison.OrdinalIgnoreCase )
-			&& !suffix.Equals( ".tmp", StringComparison.OrdinalIgnoreCase ) )
-		{
+			&& !suffix.Equals( ".tmp", StringComparison.OrdinalIgnoreCase ) ) {
 			return false;
 		}
 
@@ -162,13 +144,10 @@ public sealed record AutomationOptions
 
 	private static bool IsProcessAlive( int pid )
 	{
-		try
-		{
+		try {
 			using Process p = Process.GetProcessById( pid );
 			return !p.HasExited;
-		}
-		catch
-		{
+		} catch {
 			return false;
 		}
 	}
@@ -177,15 +156,13 @@ public sealed record AutomationOptions
 	{
 		if( value is "1"
 			|| value.Equals( "true", StringComparison.OrdinalIgnoreCase )
-			|| value.Equals( "yes", StringComparison.OrdinalIgnoreCase ) )
-		{
+			|| value.Equals( "yes", StringComparison.OrdinalIgnoreCase ) ) {
 			parsed = true;
 			return true;
 		}
 		if( value is "0"
 			|| value.Equals( "false", StringComparison.OrdinalIgnoreCase )
-			|| value.Equals( "no", StringComparison.OrdinalIgnoreCase ) )
-		{
+			|| value.Equals( "no", StringComparison.OrdinalIgnoreCase ) ) {
 			parsed = false;
 			return true;
 		}
@@ -197,26 +174,19 @@ public sealed record AutomationOptions
 	{
 		if( settings is null )
 			return false;
-		try
-		{
+		try {
 			if( settings.Get( settingKey, false ) )
 				return true;
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( "Automation", $"Failed reading automation setting '{settingKey}': {ex.Message}" );
 		}
 
-		try
-		{
+		try {
 			if( settings.Get<string?>( settingKey, null ) is { Length: > 0 } str
-				&& TryParseBoolFlag( str.Trim(), out bool parsed ) )
-			{
+				&& TryParseBoolFlag( str.Trim(), out bool parsed ) ) {
 				return parsed;
 			}
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( "Automation", $"Failed parsing automation setting '{settingKey}' as string: {ex.Message}" );
 		}
 
@@ -262,35 +232,25 @@ public static class AutomationPluginLoader
 	private static IEnumerable<string> ResolveAssemblyPaths( string spec )
 	{
 		HashSet<string> seen = new( StringComparer.OrdinalIgnoreCase );
-		foreach( string part in spec.Split( Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) )
-		{
-			if( Directory.Exists( part ) )
-			{
+		foreach( string part in spec.Split( Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) ) {
+			if( Directory.Exists( part ) ) {
 				IEnumerable<string> files;
-				try
-				{
+				try {
 					files = Directory.EnumerateFiles( part, "*.dll" ).ToArray();
-				}
-				catch( Exception ex )
-				{
+				} catch( Exception ex ) {
 					HackLogger.Warn( "Automation", $"Could not enumerate automation plugins in '{part}': {ex.Message}", ex );
 					continue;
 				}
-				foreach( string dll in files )
-				{
+				foreach( string dll in files ) {
 					string full = Path.GetFullPath( dll );
 					if( seen.Add( full ) )
 						yield return full;
 				}
-			}
-			else if( File.Exists( part ) )
-			{
+			} else if( File.Exists( part ) ) {
 				string full = Path.GetFullPath( part );
 				if( seen.Add( full ) )
 					yield return full;
-			}
-			else
-			{
+			} else {
 				HackLogger.Warn( "Automation", $"Automation plugin path '{part}' does not exist" );
 			}
 		}
@@ -298,18 +258,13 @@ public static class AutomationPluginLoader
 
 	private static void LoadAssemblyPlugins( string path, AutomationPluginContext context, List<IAutomationPlugin> loaded )
 	{
-		try
-		{
+		try {
 			Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath( Path.GetFullPath( path ) );
 			Type[] exportedTypes;
-			try
-			{
+			try {
 				exportedTypes = assembly.GetExportedTypes();
-			}
-			catch( ReflectionTypeLoadException rtle )
-			{
-				foreach( Exception? loaderEx in rtle.LoaderExceptions )
-				{
+			} catch( ReflectionTypeLoadException rtle ) {
+				foreach( Exception? loaderEx in rtle.LoaderExceptions ) {
 					if( loaderEx is not null )
 						HackLogger.Warn( "Automation", $"Plugin type load warning in '{path}': {loaderEx.Message}", loaderEx );
 				}
@@ -319,8 +274,7 @@ public static class AutomationPluginLoader
 			IEnumerable<Type> pluginTypes = exportedTypes.Where(
 				static t => typeof( IAutomationPlugin ).IsAssignableFrom( t )
 					&& t is { IsAbstract: false, IsInterface: false } );
-			foreach( Type type in pluginTypes )
-			{
+			foreach( Type type in pluginTypes ) {
 				if( Activator.CreateInstance( type ) is not IAutomationPlugin plugin )
 					continue;
 				plugin.Initialize( context );
@@ -328,13 +282,9 @@ public static class AutomationPluginLoader
 				HackLogger.Info( "Automation", $"Loaded automation plugin '{plugin.Name}' from {path}" );
 				context.Registry.Events.Publish( "plugin.loaded", new { plugin.Name, path } );
 			}
-		}
-		catch( Exception e ) when( e is BadImageFormatException or FileLoadException )
-		{
+		} catch( Exception e ) when( e is BadImageFormatException or FileLoadException ) {
 			HackLogger.Warn( "Automation", $"Skipping automation plugin assembly '{path}': {e.Message}", e );
-		}
-		catch( Exception e )
-		{
+		} catch( Exception e ) {
 			HackLogger.Error( "Automation", $"Could not load automation plugin from '{path}': {e.Message}", e );
 		}
 	}

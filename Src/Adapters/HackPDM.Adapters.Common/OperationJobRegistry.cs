@@ -10,7 +10,6 @@ namespace HackPDM.Adapters.Common;
 
 public enum OperationJobStatus
 {
-	Pending,
 	Running,
 	Paused,
 	Completed,
@@ -100,10 +99,8 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 		private PdmError? _error;
 		private object? _outcome;
 
-		public bool IsTerminal
-		{
-			get
-			{
+		public bool IsTerminal {
+			get {
 				lock( _gate )
 					return IsTerminalStatus( _status );
 			}
@@ -111,8 +108,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public OperationJobSnapshot CreateSnapshot()
 		{
-			lock( _gate )
-			{
+			lock( _gate ) {
 				return new OperationJobSnapshot(
 					OperationId,
 					OperationName,
@@ -130,11 +126,9 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public void RecordProgress( PdmProgressEvent ev )
 		{
-			lock( _gate )
-			{
+			lock( _gate ) {
 				_latestProgress = ev;
-				if( _history.Count >= maxProgressHistory )
-				{
+				if( _history.Count >= maxProgressHistory ) {
 					int dropIdx = _history.FindIndex( static e => e.Kind == PdmProgressKind.TransferBytes );
 					_history.RemoveAt( dropIdx >= 0 ? dropIdx : 0 );
 				}
@@ -146,8 +140,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public bool TryPause()
 		{
-			lock( _gate )
-			{
+			lock( _gate ) {
 				if( _status != OperationJobStatus.Running )
 					return false;
 				_status = OperationJobStatus.Paused;
@@ -158,8 +151,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public bool TryResume()
 		{
-			lock( _gate )
-			{
+			lock( _gate ) {
 				if( _status != OperationJobStatus.Paused )
 					return false;
 				_status = OperationJobStatus.Running;
@@ -170,18 +162,14 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public bool TryCancel()
 		{
-			lock( _gate )
-			{
+			lock( _gate ) {
 				if( IsTerminalStatus( _status ) )
 					return false;
 			}
 			PauseController.Resume();
-			try
-			{
+			try {
 				Cts.Cancel();
-			}
-			catch( ObjectDisposedException )
-			{
+			} catch( ObjectDisposedException ) {
 				return false;
 			}
 			return true;
@@ -189,8 +177,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 		public void Complete( OperationJobStatus status, PdmError? error, object? outcome )
 		{
-			lock( _gate )
-			{
+			lock( _gate ) {
 				_status = status;
 				_completedAtUtc = DateTimeOffset.UtcNow;
 				_error = error;
@@ -209,16 +196,13 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 			List<PdmProgressEvent> backlog;
 			bool terminal;
 
-			lock( _gate )
-			{
+			lock( _gate ) {
 				int start = afterIndex is int idx and >= 0 ? Math.Min( idx + 1, _history.Count ) : 0;
 				backlog = _history.GetRange( start, _history.Count - start );
 				terminal = IsTerminalStatus( _status );
-				if( !terminal )
-				{
+				if( !terminal ) {
 					channel = Channel.CreateBounded<PdmProgressEvent>(
-						new BoundedChannelOptions( 128 )
-						{
+						new BoundedChannelOptions( 128 ) {
 							FullMode = BoundedChannelFullMode.DropOldest,
 							SingleReader = true,
 							SingleWriter = false,
@@ -228,10 +212,8 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 				}
 			}
 
-			try
-			{
-				foreach( PdmProgressEvent ev in backlog )
-				{
+			try {
+				foreach( PdmProgressEvent ev in backlog ) {
 					ct.ThrowIfCancellationRequested();
 					yield return ev;
 				}
@@ -241,11 +223,8 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 				await foreach( PdmProgressEvent ev in channel.Reader.ReadAllAsync( ct ).ConfigureAwait( false ) )
 					yield return ev;
-			}
-			finally
-			{
-				if( channel is not null )
-				{
+			} finally {
+				if( channel is not null ) {
 					lock( _gate )
 						_subscribers.Remove( channel );
 					channel.Writer.TryComplete();
@@ -352,8 +331,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 	public bool TryGet( string operationId, out OperationJobSnapshot snapshot )
 	{
-		if( !string.IsNullOrWhiteSpace( operationId ) && _jobs.TryGetValue( operationId, out JobEntry? entry ) )
-		{
+		if( !string.IsNullOrWhiteSpace( operationId ) && _jobs.TryGetValue( operationId, out JobEntry? entry ) ) {
 			snapshot = entry.CreateSnapshot();
 			return true;
 		}
@@ -363,8 +341,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 	public bool TryGet<TOutcome>( string operationId, out OperationJobSnapshot<TOutcome> snapshot )
 	{
-		if( !string.IsNullOrWhiteSpace( operationId ) && _jobs.TryGetValue( operationId, out JobEntry? entry ) )
-		{
+		if( !string.IsNullOrWhiteSpace( operationId ) && _jobs.TryGetValue( operationId, out JobEntry? entry ) ) {
 			OperationJobSnapshot raw = entry.CreateSnapshot();
 			TOutcome? typedOutcome = raw.Outcome is TOutcome t ? t : default;
 			snapshot = new OperationJobSnapshot<TOutcome>(
@@ -388,8 +365,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 	public IReadOnlyList<OperationJobSnapshot> List( bool activeOnly = false )
 	{
 		List<OperationJobSnapshot> items = [];
-		foreach( JobEntry entry in _jobs.Values )
-		{
+		foreach( JobEntry entry in _jobs.Values ) {
 			if( activeOnly && entry.IsTerminal )
 				continue;
 			items.Add( entry.CreateSnapshot() );
@@ -417,8 +393,7 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 	{
 		if( string.IsNullOrWhiteSpace( operationId )
 			|| !_jobs.TryGetValue( operationId, out JobEntry? entry )
-			|| entry is not JobEntry<TOutcome> { Completion: { } task } )
-		{
+			|| entry is not JobEntry<TOutcome> { Completion: { } task } ) {
 			return null;
 		}
 		return await task.WaitAsync( ct ).ConfigureAwait( false );
@@ -447,11 +422,9 @@ public sealed class OperationJobRegistry : IDisposable, IAsyncDisposable
 
 	private void RecordCompletedForEviction( string operationId )
 	{
-		lock( _evictionGate )
-		{
+		lock( _evictionGate ) {
 			_completedOrder.Enqueue( operationId );
-			while( _completedOrder.Count > _maxRetainedCompletedJobs && _completedOrder.TryDequeue( out string? oldestId ) )
-			{
+			while( _completedOrder.Count > _maxRetainedCompletedJobs && _completedOrder.TryDequeue( out string? oldestId ) ) {
 				if( _jobs.TryGetValue( oldestId, out JobEntry? candidate ) && candidate.IsTerminal )
 					_jobs.TryRemove( oldestId, out _ );
 			}

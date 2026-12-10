@@ -142,15 +142,14 @@ public sealed class UiSettingsTests
 			  "MessageBox":{"Title":"Info","PositionAndSize":"(0, 0, 0, 0)","WindowKind":"CompactOverlay"},
 			  "DynamicJsonForm":{"Title":"Json Editor","PositionAndSize":"(0, 0, 0, 0)","WindowKind":"Overlapped"}}}}
 			""" );
-		var windows = parsed.Win.PresetWindowConfig;
-		foreach( var (key, w, h) in new[]
+		Dictionary<string, WindowConfigData> windows = parsed.Win.PresetWindowConfig;
+		foreach( (string key, int w, int h) in new[]
 		{
-			( WindowPresetKeys.ProfileManager, 1000, 600 ),
-			( WindowPresetKeys.HackFileManager, 1480, 880 ),
-			( WindowPresetKeys.MessageBox, 520, 280 ),
-			( "DynamicJsonForm", 900, 620 ),
-		} )
-		{
+			(WindowPresetKeys.ProfileManager, 1000, 600),
+			(WindowPresetKeys.HackFileManager, 1480, 880),
+			(WindowPresetKeys.MessageBox, 520, 280),
+			("DynamicJsonForm", 900, 620),
+		} ) {
 			Assert.Equal( w, windows[ key ].PositionAndSize.z );
 			Assert.Equal( h, windows[ key ].PositionAndSize.w );
 		}
@@ -172,11 +171,11 @@ public sealed class UiSettingsTests
 	{
 		AppUiConfig config = new();
 		WindowConfigData main = config.Win.PresetWindowConfig[ WindowPresetKeys.MainWindow ];
-		main.PositionAndSize = ( -1920, -349, 1600, 950 );
+		main.PositionAndSize = (-1920, -349, 1600, 950);
 		main.HasSavedPosition = main.HasSavedSize = main.IsMaximized = true;
 
 		WindowConfigData restored = RoundTrip( config ).Win.PresetWindowConfig[ WindowPresetKeys.MainWindow ];
-		var rect = restored.PositionAndSize;
+		Vector4<int> rect = restored.PositionAndSize;
 		Assert.Equal( -1920, rect.x );
 		Assert.Equal( -349, rect.y );
 		Assert.Equal( 1600, rect.z );
@@ -195,8 +194,7 @@ public sealed class UiSettingsTests
 		Assert.Equal( 0.6, defaults.StatusTopSplitRatio );
 		Assert.Equal( 0.5, defaults.StatusLeftSplitRatio );
 
-		foreach( var (input, expected) in new[] { ( 0.01, 0.2 ), ( 0.99, 0.8 ), ( double.NaN, 0.6 ) } )
-		{
+		foreach( (double input, double expected) in new[] { (0.01, 0.2), (0.99, 0.8), (double.NaN, 0.6) } ) {
 			defaults.StatusTopSplitRatio = input;
 			Assert.Equal( expected, defaults.StatusTopSplitRatio );
 		}
@@ -223,15 +221,13 @@ public sealed class UiSettingsTests
 		Assert.Equal( UiFontFamily.Inter, a.FontFamily );
 		Assert.Equal( 36.0, a.RowHeight( 36 ) );
 		Assert.Equal( 32.0, a.EffectiveTreeHeight() );
-		Assert.Equal( 1.0, a.TextScale );
-		Assert.Equal( 0.0, a.ListFontDelta );
+		Assert.Equal( AccessibilitySettings.DefaultListFont, a.EffectiveListFontSize );
 
 		a.ComfortableRowSpacing = true;
 		Assert.Equal( 36 + AccessibilitySettings.ComfortableRowExtra, a.RowHeight( 36 ) );
 
 		double prevRow = 0, prevTree = 0, prevFont = 0, prevChrome = 0, prevPad = 0;
-		foreach( TextSize size in new[] { TextSize.ExtraSmall, TextSize.Small, TextSize.Medium, TextSize.Large, TextSize.ExtraLarge } )
-		{
+		foreach( TextSize size in new[] { TextSize.ExtraSmall, TextSize.Small, TextSize.Medium, TextSize.Large, TextSize.ExtraLarge } ) {
 			a.ApplyPreset( size );
 			Assert.True( a.RowHeight( 36 ) > prevRow, $"{size} rows should be taller than previous" );
 			Assert.True( a.EffectiveTreeHeight() > prevTree, $"{size} tree rows should be taller than previous" );
@@ -248,18 +244,18 @@ public sealed class UiSettingsTests
 		// ExtraSmall and ExtraLarge sit on the exact ends of the size/spacing constraints
 		TypographyPreset xs = AccessibilitySettings.PresetFor( TextSize.ExtraSmall );
 		TypographyPreset xl = AccessibilitySettings.PresetFor( TextSize.ExtraLarge );
-		Assert.Equal( ( AccessibilitySettings.MinListFont, AccessibilitySettings.MinChromeFont, AccessibilitySettings.MinRowHeight, AccessibilitySettings.MinTreeRowHeight, AccessibilitySettings.MinCellPadX ),
-			( xs.ListFont, xs.ChromeFont, xs.RowHeight, xs.TreeRowHeight, xs.CellPadX ) );
-		Assert.Equal( ( AccessibilitySettings.MaxListFont, AccessibilitySettings.MaxChromeFont, AccessibilitySettings.MaxRowHeight, AccessibilitySettings.MaxTreeRowHeight, AccessibilitySettings.MaxCellPadX ),
-			( xl.ListFont, xl.ChromeFont, xl.RowHeight, xl.TreeRowHeight, xl.CellPadX ) );
+		Assert.Equal( (AccessibilitySettings.MinListFont, AccessibilitySettings.MinChromeFont, AccessibilitySettings.MinRowHeight, AccessibilitySettings.MinTreeRowHeight, AccessibilitySettings.MinCellPadX),
+			(xs.ListFont, xs.ChromeFont, xs.RowHeight, xs.TreeRowHeight, xs.CellPadX) );
+		Assert.Equal( (AccessibilitySettings.MaxListFont, AccessibilitySettings.MaxChromeFont, AccessibilitySettings.MaxRowHeight, AccessibilitySettings.MaxTreeRowHeight, AccessibilitySettings.MaxCellPadX),
+			(xl.ListFont, xl.ChromeFont, xl.RowHeight, xl.TreeRowHeight, xl.CellPadX) );
 
-		Assert.True( AccessibilitySettings.TextScaleFor( TextSize.ExtraLarge ) > AccessibilitySettings.TextScaleFor( TextSize.Large ) );
-		Assert.True( AccessibilitySettings.ListFontDeltaFor( TextSize.Small ) < 0 );
-		Assert.True( AccessibilitySettings.ListFontDeltaFor( TextSize.ExtraSmall ) < AccessibilitySettings.ListFontDeltaFor( TextSize.Small ) );
+		Assert.True( AccessibilitySettings.PresetFor( TextSize.ExtraLarge ).ListFont > AccessibilitySettings.PresetFor( TextSize.Large ).ListFont );
+		Assert.True( AccessibilitySettings.PresetFor( TextSize.Small ).ListFont < AccessibilitySettings.DefaultListFont );
+		Assert.True( AccessibilitySettings.PresetFor( TextSize.ExtraSmall ).ListFont < AccessibilitySettings.PresetFor( TextSize.Small ).ListFont );
 
-		a.TextSize = (TextSize)99;
+		a.TextSize = ( TextSize )99;
 		Assert.Equal( TextSize.Medium, a.TextSize );
-		a.FontFamily = (UiFontFamily)99;
+		a.FontFamily = ( UiFontFamily )99;
 		Assert.Equal( UiFontFamily.Inter, a.FontFamily );
 	}
 

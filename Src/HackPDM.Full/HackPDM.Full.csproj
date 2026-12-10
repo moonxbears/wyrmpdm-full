@@ -59,7 +59,6 @@
     <AssemblyMetadata Include="HackPdmEdition" Value="full" />
     <AssemblyMetadata Include="HackPdmGitHubRepo" Value="moonxbears/wyrmpdm-full" />
     <AssemblyMetadata Include="HackPdmAssetPrefix" Value="HackPDM-" />
-    <AssemblyMetadata Include="HackPdmAllowLegacyScalarFallback" Value="true" />
   </ItemGroup>
 
   <ItemGroup>

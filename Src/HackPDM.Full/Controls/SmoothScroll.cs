@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 using HackPDM.Full.Presentation.Controls;
 using HackPDM.Infrastructure;
+using HackPDM.Presentation.Contracts;
 using HackPDM.UI.Kernel.Contracts;
 using HackPDM.UI.Kernel.Hosting;
 
@@ -48,6 +50,8 @@ public static class SmoothScroll
 	private static int _cachedWheelLines = SmoothScrollRules.DefaultWheelScrollLines;
 	private static bool _cachedAnimationsEnabled = true;
 	private static Windows.UI.ViewManagement.UISettings? _uiSettings;
+	private static int s_loggedWheelLinesFailure;
+	private static int s_loggedUiSettingsFailure;
 
 	[DllImport( "user32.dll", SetLastError = false )]
 	[return: MarshalAs( UnmanagedType.Bool )]
@@ -66,13 +70,13 @@ public static class SmoothScroll
 		"DisableContainerTransitions", typeof( bool ), typeof( SmoothScroll ),
 		new PropertyMetadata( false, OnPropertyChanged ) );
 
-	public static bool GetIsEnabled( DependencyObject element ) => (bool)element.GetValue( IsEnabledProperty );
+	public static bool GetIsEnabled( DependencyObject element ) => ( bool )element.GetValue( IsEnabledProperty );
 	public static void SetIsEnabled( DependencyObject element, bool value ) => element.SetValue( IsEnabledProperty, value );
 
-	public static double GetCacheLength( DependencyObject element ) => (double)element.GetValue( CacheLengthProperty );
+	public static double GetCacheLength( DependencyObject element ) => ( double )element.GetValue( CacheLengthProperty );
 	public static void SetCacheLength( DependencyObject element, double value ) => element.SetValue( CacheLengthProperty, value );
 
-	public static bool GetDisableContainerTransitions( DependencyObject element ) => (bool)element.GetValue( DisableContainerTransitionsProperty );
+	public static bool GetDisableContainerTransitions( DependencyObject element ) => ( bool )element.GetValue( DisableContainerTransitionsProperty );
 	public static void SetDisableContainerTransitions( DependencyObject element, bool value ) => element.SetValue( DisableContainerTransitionsProperty, value );
 
 	private static void OnPropertyChanged( DependencyObject d, DependencyPropertyChangedEventArgs e )
@@ -85,10 +89,8 @@ public static class SmoothScroll
 		bool disableTransitions = GetDisableContainerTransitions( host );
 		bool needsController = enabled || !double.IsNaN( cacheLength ) || disableTransitions;
 
-		if( !needsController )
-		{
-			if( Controllers.TryGetValue( host, out Controller? existing ) )
-			{
+		if( !needsController ) {
+			if( Controllers.TryGetValue( host, out Controller? existing ) ) {
 				existing.Dispose();
 				Controllers.Remove( host );
 			}
@@ -101,13 +103,11 @@ public static class SmoothScroll
 
 	private static void Activate( Controller controller )
 	{
-		if( !controller.IsInActiveList )
-		{
+		if( !controller.IsInActiveList ) {
 			controller.IsInActiveList = true;
 			ActiveControllers.Add( controller );
 		}
-		if( !_renderingHooked && ActiveControllers.Count > 0 )
-		{
+		if( !_renderingHooked && ActiveControllers.Count > 0 ) {
 			_renderingHooked = true;
 			CompositionTarget.Rendering += OnCompositionRendering;
 		}
@@ -119,8 +119,7 @@ public static class SmoothScroll
 			return;
 		controller.IsInActiveList = false;
 		ActiveControllers.Remove( controller );
-		if( _renderingHooked && ActiveControllers.Count == 0 )
-		{
+		if( _renderingHooked && ActiveControllers.Count == 0 ) {
 			_renderingHooked = false;
 			CompositionTarget.Rendering -= OnCompositionRendering;
 		}
@@ -129,8 +128,7 @@ public static class SmoothScroll
 	private static void OnCompositionRendering( object? sender, object e )
 	{
 		long now = Stopwatch.GetTimestamp();
-		for( int i = ActiveControllers.Count - 1; i >= 0; i-- )
-		{
+		for( int i = ActiveControllers.Count - 1; i >= 0; i-- ) {
 			Controller controller = ActiveControllers[ i ];
 			if( !controller.StepFrame( now ) )
 				Deactivate( controller );
@@ -141,26 +139,25 @@ public static class SmoothScroll
 	{
 #if WINDOWS
 		long now = Environment.TickCount64;
-		if( now - _lastOsQueryTick >= OsSettingsRefreshMs )
-		{
+		if( now - _lastOsQueryTick >= OsSettingsRefreshMs ) {
 			_lastOsQueryTick = now;
-			try
-			{
+			try {
 				if( SystemParametersInfoW( SpiGetWheelScrollLines, 0, out uint lines, 0 ) )
-					_cachedWheelLines = lines == uint.MaxValue ? -1 : (int)lines;
-			}
-			catch
-			{
+					_cachedWheelLines = lines == uint.MaxValue ? -1 : ( int )lines;
+			} catch( Exception ex ) {
 				_cachedWheelLines = SmoothScrollRules.DefaultWheelScrollLines;
+				if( Interlocked.Exchange( ref s_loggedWheelLinesFailure, 1 ) == 0 ) {
+					HackLogger.Warn( nameof( SmoothScroll ), $"Reading Windows wheel scroll lines failed; falling back to default ({SmoothScrollRules.DefaultWheelScrollLines}): {ex.Message}", ex );
+				}
 			}
-			try
-			{
+			try {
 				_uiSettings ??= new Windows.UI.ViewManagement.UISettings();
 				_cachedAnimationsEnabled = _uiSettings.AnimationsEnabled;
-			}
-			catch
-			{
+			} catch( Exception ex ) {
 				_cachedAnimationsEnabled = true;
+				if( Interlocked.Exchange( ref s_loggedUiSettingsFailure, 1 ) == 0 ) {
+					HackLogger.Warn( nameof( SmoothScroll ), $"Reading Windows UISettings.AnimationsEnabled failed; assuming animations enabled: {ex.Message}", ex );
+				}
 			}
 		}
 		return (_cachedWheelLines, _cachedAnimationsEnabled);
@@ -276,8 +273,7 @@ public static class SmoothScroll
 
 		private void EnsurePartsAttached()
 		{
-			if( TryAttachParts() )
-			{
+			if( TryAttachParts() ) {
 				StopLayoutAttachWatch();
 				return;
 			}
@@ -289,8 +285,7 @@ public static class SmoothScroll
 			if( _layoutAttachHandler is not null || _disposed )
 				return;
 			_layoutAttachAttempts = 0;
-			_layoutAttachHandler = ( _, _ ) =>
-			{
+			_layoutAttachHandler = ( _, _ ) => {
 				if( _disposed || !_host.IsLoaded || TryAttachParts() || ++_layoutAttachAttempts >= MaxAttachLayoutAttempts )
 					StopLayoutAttachWatch();
 			};
@@ -299,8 +294,7 @@ public static class SmoothScroll
 
 		private void StopLayoutAttachWatch()
 		{
-			if( _layoutAttachHandler is { } handler )
-			{
+			if( _layoutAttachHandler is { } handler ) {
 				_host.LayoutUpdated -= handler;
 				_layoutAttachHandler = null;
 			}
@@ -309,8 +303,7 @@ public static class SmoothScroll
 		private bool TryAttachParts()
 		{
 			ScrollViewer? sv = _scrollViewer ?? ( _host as ScrollViewer ?? FindInnerDescendant<ScrollViewer>( _host ) );
-			if( sv is not null && !ReferenceEquals( sv, _scrollViewer ) )
-			{
+			if( sv is not null && !ReferenceEquals( sv, _scrollViewer ) ) {
 				DetachInnerParts();
 				_scrollViewer = sv;
 				sv.AddHandler( UIElement.PointerPressedEvent, _scrollViewerPressedHandler, handledEventsToo: true );
@@ -319,29 +312,24 @@ public static class SmoothScroll
 #endif
 			}
 
-			if( _scrollViewer is not null && _wheelTarget is null )
-			{
+			if( _scrollViewer is not null && _wheelTarget is null ) {
 				UIElement target = (UIElement?)FindInnerDescendant<ScrollContentPresenter>( _scrollViewer ) ?? _scrollViewer;
 				_wheelTarget = target;
 				target.AddHandler( UIElement.PointerWheelChangedEvent, _wheelHandler, handledEventsToo: false );
 			}
 
 #if WINDOWS
-			if( _disableTransitions && !_transitionsCleared )
-			{
+			if( _disableTransitions && !_transitionsCleared ) {
 				ListViewBase? list = _host as ListViewBase ?? FindInnerDescendant<ListViewBase>( _host );
-				if( list is not null )
-				{
+				if( list is not null ) {
 					list.ItemContainerTransitions?.Clear();
 					_transitionsCleared = true;
 				}
 			}
 
-			if( !double.IsNaN( _desiredCacheLength ) && _desiredCacheLength > 0.0 )
-			{
+			if( !double.IsNaN( _desiredCacheLength ) && _desiredCacheLength > 0.0 ) {
 				ItemsStackPanel? panel = _itemsPanel ?? FindItemsStackPanel();
-				if( panel is not null )
-				{
+				if( panel is not null ) {
 					_itemsPanel = panel;
 					if( Math.Abs( panel.CacheLength - _desiredCacheLength ) > 0.01 )
 						panel.CacheLength = _desiredCacheLength;
@@ -372,13 +360,11 @@ public static class SmoothScroll
 
 		private void DetachInnerParts()
 		{
-			if( _wheelTarget is not null )
-			{
+			if( _wheelTarget is not null ) {
 				_wheelTarget.RemoveHandler( UIElement.PointerWheelChangedEvent, _wheelHandler );
 				_wheelTarget = null;
 			}
-			if( _scrollViewer is not null )
-			{
+			if( _scrollViewer is not null ) {
 				_scrollViewer.RemoveHandler( UIElement.PointerPressedEvent, _scrollViewerPressedHandler );
 #if WINDOWS
 				_scrollViewer.DirectManipulationStarted -= OnDirectManipulationStarted;
@@ -405,8 +391,7 @@ public static class SmoothScroll
 		private void OnHostKeyDown( object sender, KeyRoutedEventArgs e )
 		{
 			if( e.Key is VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown
-				or VirtualKey.Home or VirtualKey.End or VirtualKey.Left or VirtualKey.Right )
-			{
+				or VirtualKey.Home or VirtualKey.End or VirtualKey.Left or VirtualKey.Right ) {
 				CancelTween();
 			}
 		}
@@ -435,7 +420,7 @@ public static class SmoothScroll
 			if( horizontal && _host is TableView )
 				return;
 
-			var (wheelLines, animationsEnabled) = ReadOsScrollSettings();
+			(int wheelLines, bool animationsEnabled) = ReadOsScrollSettings();
 			double lineHeight = ResolveLineHeight();
 			double scrollable = horizontal ? sv.ScrollableWidth : sv.ScrollableHeight;
 			double viewport = horizontal ? sv.ViewportWidth : sv.ViewportHeight;
@@ -455,38 +440,32 @@ public static class SmoothScroll
 			double startCurrent = axisActive ? ( horizontal ? _hCurrent : _vCurrent ) : actualOffset;
 			double nextTarget = SmoothScrollRules.AccumulateTarget( startCurrent, currentTarget, axisActive, deltaPx, scrollable );
 
-			if( !animationsEnabled )
-			{
+			if( !animationsEnabled ) {
 				CancelAxis( horizontal );
 				ApplyOffset( sv, horizontal, nextTarget );
 				e.Handled = true;
 				return;
 			}
 
-			if( !axisActive )
-			{
+			if( !axisActive ) {
 				// Kick off a tiny immediate first step on the input frame for zero perceived latency.
 				SmoothScrollStep kick = SmoothScrollRules.Advance( startCurrent, nextTarget, FirstImpulseKickMs );
 				startCurrent = kick.NextOffset;
 				ApplyOffset( sv, horizontal, startCurrent );
-				if( kick.Settled )
-				{
+				if( kick.Settled ) {
 					CancelAxis( horizontal );
 					e.Handled = true;
 					return;
 				}
 			}
 
-			if( horizontal )
-			{
+			if( horizontal ) {
 				_hCurrent = startCurrent;
 				_hTarget = nextTarget;
 				_hLastApplied = startCurrent;
 				_hLastObserved = actualOffset;
 				_hActive = true;
-			}
-			else
-			{
+			} else {
 				_vCurrent = startCurrent;
 				_vTarget = nextTarget;
 				_vLastApplied = startCurrent;
@@ -503,8 +482,7 @@ public static class SmoothScroll
 
 		public bool StepFrame( long nowTimestamp )
 		{
-			if( _disposed || !_host.IsLoaded || _scrollViewer is not { } sv || ( !_vActive && !_hActive ) )
-			{
+			if( _disposed || !_host.IsLoaded || _scrollViewer is not { } sv || ( !_vActive && !_hActive ) ) {
 				_vActive = _hActive = false;
 				return false;
 			}
@@ -517,16 +495,12 @@ public static class SmoothScroll
 			double? nextH = null;
 			double? nextV = null;
 
-			if( _vActive )
-			{
+			if( _vActive ) {
 				double actualV = sv.VerticalOffset;
 				double maxV = Math.Max( 0.0, sv.ScrollableHeight );
-				if( SmoothScrollRules.HasExternalOverride( actualV, _vLastObserved, _vLastApplied ) )
-				{
+				if( SmoothScrollRules.HasExternalOverride( actualV, _vLastObserved, _vLastApplied ) ) {
 					_vActive = false;
-				}
-				else
-				{
+				} else {
 					_vLastObserved = actualV;
 					_vCurrent = Math.Clamp( _vCurrent, 0.0, maxV );
 					_vTarget = Math.Clamp( _vTarget, 0.0, maxV );
@@ -539,16 +513,12 @@ public static class SmoothScroll
 				}
 			}
 
-			if( _hActive )
-			{
+			if( _hActive ) {
 				double actualH = sv.HorizontalOffset;
 				double maxH = Math.Max( 0.0, sv.ScrollableWidth );
-				if( SmoothScrollRules.HasExternalOverride( actualH, _hLastObserved, _hLastApplied ) )
-				{
+				if( SmoothScrollRules.HasExternalOverride( actualH, _hLastObserved, _hLastApplied ) ) {
 					_hActive = false;
-				}
-				else
-				{
+				} else {
 					_hLastObserved = actualH;
 					_hCurrent = Math.Clamp( _hCurrent, 0.0, maxH );
 					_hTarget = Math.Clamp( _hTarget, 0.0, maxH );
@@ -586,13 +556,10 @@ public static class SmoothScroll
 
 		private void ApplyOffset( ScrollViewer sv, bool horizontal, double offset )
 		{
-			if( horizontal )
-			{
+			if( horizontal ) {
 				_hLastApplied = offset;
 				sv.ChangeView( offset, null, null, disableAnimation: true );
-			}
-			else
-			{
+			} else {
 				_vLastApplied = offset;
 				sv.ChangeView( null, offset, null, disableAnimation: true );
 			}
@@ -602,7 +569,7 @@ public static class SmoothScroll
 		{
 			if( _host is TableView { RowHeight: > 0 } tv )
 				return tv.RowHeight;
-			if( _host is TreeView && HackAppHost.TryGetServices( out var sp ) && sp?.GetOptional<ITypographyController>() is { } typography )
+			if( _host is TreeView && HackAppHost.TryGetServices( out IEditionServiceProvider? sp ) && sp?.GetOptional<ITypographyController>() is { } typography )
 				return typography.ComputeTreeRowHeight();
 			return SmoothScrollRules.DefaultLineHeight;
 		}
@@ -613,12 +580,10 @@ public static class SmoothScroll
 	{
 		Queue<DependencyObject> queue = new();
 		queue.Enqueue( root );
-		while( queue.Count > 0 )
-		{
+		while( queue.Count > 0 ) {
 			DependencyObject current = queue.Dequeue();
 			int count = VisualTreeHelper.GetChildrenCount( current );
-			for( int i = 0; i < count; i++ )
-			{
+			for( int i = 0; i < count; i++ ) {
 				DependencyObject child = VisualTreeHelper.GetChild( current, i );
 				if( child is T match )
 					return match;

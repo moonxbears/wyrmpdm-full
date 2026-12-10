@@ -59,8 +59,7 @@ public class LinkRasterTests
 	public void Render_IsPremultiplied()
 	{
 		LinkRasterImage image = LinkRaster.Render( Request( [ Route( 10, 25, 90, 25 ) ] ) with { LineColor = 0x80FF0000 } );
-		for( int i = 0; i < image.Bgra.Length; i += 4 )
-		{
+		for( int i = 0; i < image.Bgra.Length; i += 4 ) {
 			byte b = image.Bgra[ i ], g = image.Bgra[ i + 1 ], r = image.Bgra[ i + 2 ], a = image.Bgra[ i + 3 ];
 			Assert.True( r <= a && g <= a && b <= a, $"pixel {i / 4}: rgb above alpha" );
 			Assert.Equal( 0, g );
@@ -98,6 +97,24 @@ public class LinkRasterTests
 	}
 
 	[Fact]
+	public void Render_NullRequest_ThrowsArgumentNullException()
+	{
+		Assert.Throws<ArgumentNullException>( static () => LinkRaster.Render( null! ) );
+	}
+
+	[Theory]
+	[InlineData( 0.0 )]
+	[InlineData( -1.0 )]
+	[InlineData( double.NaN )]
+	[InlineData( double.PositiveInfinity )]
+	[InlineData( double.NegativeInfinity )]
+	public void Render_NonPositiveOrNonFiniteScale_ThrowsArgumentOutOfRangeException( double invalidScale )
+	{
+		Assert.Throws<ArgumentOutOfRangeException>( () => LinkRaster.Render( Request( [], scale: invalidScale ) ) );
+		Assert.Throws<ArgumentOutOfRangeException>( () => LinkRaster.Render( Request( [ Route( 10, 25, 90, 25 ) ], scale: invalidScale ) ) );
+	}
+
+	[Fact]
 	public void Render_Cancelled_Throws()
 		=> Assert.ThrowsAny<OperationCanceledException>(
 			() => LinkRaster.Render( Request( [ Route( 10, 25, 90, 25 ) ] ), TestKit.Canceled ) );
@@ -123,12 +140,11 @@ public class LinkRasterTests
 	public void LinkPath_CurveAndElbow_StartAtTheParentAndEndAtTheChild()
 	{
 		EdgeRoute r = Route( 10, 20, 200, 80 ) with { BendPoints = [ ( 100, 50 ) ] };
-		foreach( LinkStyle style in Enum.GetValues<LinkStyle>() )
-		{
+		foreach( LinkStyle style in Enum.GetValues<LinkStyle>() ) {
 			Recorder rec = new();
 			LinkPath.Write( r, style, rec );
-			Assert.Equal( ( 10.0, 20.0 ), rec.Start );
-			Assert.Equal( ( 200.0, 80.0 ), rec.End );
+			Assert.Equal( (10.0, 20.0), rec.Start );
+			Assert.Equal( (200.0, 80.0), rec.End );
 		}
 	}
 
@@ -136,9 +152,9 @@ public class LinkRasterTests
 	{
 		public (double X, double Y) Start { get; private set; }
 		public (double X, double Y) End { get; private set; }
-		public void MoveTo( double x, double y ) => Start = End = ( x, y );
-		public void LineTo( double x, double y ) => End = ( x, y );
-		public void CubicTo( double x1, double y1, double x2, double y2, double x3, double y3 ) => End = ( x3, y3 );
-		public void QuadTo( double x1, double y1, double x2, double y2 ) => End = ( x2, y2 );
+		public void MoveTo( double x, double y ) => Start = End = (x, y);
+		public void LineTo( double x, double y ) => End = (x, y);
+		public void CubicTo( double x1, double y1, double x2, double y2, double x3, double y3 ) => End = (x3, y3);
+		public void QuadTo( double x1, double y1, double x2, double y2 ) => End = (x2, y2);
 	}
 }

@@ -21,7 +21,11 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Core\HackPDM.Core.csproj" />
     <ProjectReference Include="..\..\..\deps\lite\Src\HackPDM.Presentation\HackPDM.Presentation.csproj" />
-    <ProjectReference Include="..\..\HackPDM.Full.Presentation\HackPDM.Full.Presentation.csproj" />
+    <ProjectReference Include="..\..\HackPDM.Full.Graph\HackPDM.Full.Graph.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HackPDM.Adapters.AutomationBridge.Tests" />
   </ItemGroup>
 
   <ItemGroup>

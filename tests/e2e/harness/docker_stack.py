@@ -62,11 +62,12 @@ class EphemeralOdooStack:
         self._lock = threading.Lock()
 
     def _assert_safe_names(self) -> None:
+        forbidden = tuple(dict.fromkeys((*FORBIDDEN_CONTAINER_SUBSTRINGS, *self.config.forbidden_containers)))
         for name in (self.net_name, self.pg_name, self.odoo_name):
             if not name.startswith("e2e_"):
                 raise DockerStackError(f"Unsafe Docker resource name {name!r}: must start with 'e2e_'.")
             lowered = name.lower()
-            for bad in FORBIDDEN_CONTAINER_SUBSTRINGS:
+            for bad in forbidden:
                 if bad in lowered:
                     raise DockerStackError(f"Unsafe Docker resource name {name!r}: matches {bad!r}.")
         if self.config.odoo_port in FORBIDDEN_MANAGED_PORTS:

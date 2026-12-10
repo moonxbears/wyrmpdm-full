@@ -10,10 +10,11 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using HackPDM.Core.Configuration;
-using HackPDM.Full.Graph;
 using HackPDM.Core.Pdm;
+using HackPDM.Full.Graph;
 using HackPDM.Infrastructure;
 
+using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -69,8 +70,7 @@ public sealed partial class NodeGraphView : Grid
 
 		public void Detach( Canvas? layer )
 		{
-			if( layer is not null )
-			{
+			if( layer is not null ) {
 				Remove( layer, Shadow );
 				Remove( layer, Border );
 				Remove( layer, InPort );
@@ -147,8 +147,7 @@ public sealed partial class NodeGraphView : Grid
 		_canvas.RenderTransform = _transform;
 		Children.Add( _canvas );
 
-		SizeChanged += ( _, e ) =>
-		{
+		SizeChanged += ( _, e ) => {
 			_clip.Rect = new Rect( 0, 0, e.NewSize.Width, e.NewSize.Height );
 			UpdateRealized();
 			UpdateLinkRaster();
@@ -160,8 +159,7 @@ public sealed partial class NodeGraphView : Grid
 		PointerWheelChanged += OnPointerWheelChanged;
 		RightTapped += OnRightTapped;
 		Tapped += ( _, e ) => Click( _overview ? NodeAt( e.GetPosition( this ) )?.Node : null );
-		DoubleTapped += ( _, e ) =>
-		{
+		DoubleTapped += ( _, e ) => {
 			if( _overview && NodeAt( e.GetPosition( this ) ) is { } box )
 				NodeInvoked?.Invoke( box.Node );
 		};
@@ -173,11 +171,9 @@ public sealed partial class NodeGraphView : Grid
 	public GraphNode? SelectedNode { get; private set; }
 	public (double Zoom, double X, double Y) View => (Zoom, _transform.TranslateX, _transform.TranslateY);
 
-	public GraphTheme Theme
-	{
+	public GraphTheme Theme {
 		get => _theme;
-		set
-		{
+		set {
 			_theme = value;
 			Background = Brush( value.Palette.Backdrop );
 		}
@@ -291,8 +287,7 @@ public sealed partial class NodeGraphView : Grid
 		HashSet<int> withInput = new( layout.Edges.Count );
 		HashSet<int> withOutput = new( layout.Edges.Count );
 		_links = new LinkVisual[ layout.Edges.Count ];
-		for( int i = 0; i < layout.Edges.Count; i++ )
-		{
+		for( int i = 0; i < layout.Edges.Count; i++ ) {
 			EdgeRoute route = layout.Edges[ i ];
 			Rect bounds = LinkBounds( route );
 			_links[ i ] = new LinkVisual( route, bounds );
@@ -307,8 +302,7 @@ public sealed partial class NodeGraphView : Grid
 		}
 
 		_nodes = new NodeVisual[ layout.Nodes.Count ];
-		for( int i = 0; i < layout.Nodes.Count; i++ )
-		{
+		for( int i = 0; i < layout.Nodes.Count; i++ ) {
 			NodeBox box = layout.Nodes[ i ];
 			NodeVisual visual = new( box, withInput.Contains( box.Node.Id ), withOutput.Contains( box.Node.Id ) );
 			UnionRect( ref _drawExtent, new Rect(
@@ -328,8 +322,7 @@ public sealed partial class NodeGraphView : Grid
 
 	private void FitCore( bool forceRender )
 	{
-		if( ActualWidth <= 0 || ActualHeight <= 0 || _layout.Width <= 0 )
-		{
+		if( ActualWidth <= 0 || ActualHeight <= 0 || _layout.Width <= 0 ) {
 			SetView( 1, 0, 0, forceRender );
 			return;
 		}
@@ -359,20 +352,17 @@ public sealed partial class NodeGraphView : Grid
 
 		Rect view = VisibleArea( 0 );
 		int onScreen = 0;
-		foreach( NodeVisual n in _nodes )
-		{
+		foreach( NodeVisual n in _nodes ) {
 			if( Intersects( view, n.Box ) && ++onScreen > MaxDetailedNodes )
 				break;
 		}
-		if( onScreen > MaxDetailedNodes || ( _overview && onScreen >= DetailedNodesToLeaveOverview ) )
-		{
+		if( onScreen > MaxDetailedNodes || ( _overview && onScreen >= DetailedNodesToLeaveOverview ) ) {
 			if( !_overview )
 				EnterOverview();
 			return;
 		}
 
-		if( _overview )
-		{
+		if( _overview ) {
 			_overview = false;
 			_overviewLayer.Visibility = Visibility.Collapsed;
 			force = true;
@@ -382,10 +372,8 @@ public sealed partial class NodeGraphView : Grid
 
 		CtsHelper.CancelAndDispose( ref _realizeCts );
 		Rect area = VisibleArea( RealizeMargin );
-		for( int i = _liveNodes.Count - 1; i >= 0; i-- )
-		{
-			if( !Intersects( area, _liveNodes[ i ].Box ) )
-			{
+		for( int i = _liveNodes.Count - 1; i >= 0; i-- ) {
+			if( !Intersects( area, _liveNodes[ i ].Box ) ) {
 				_liveNodes[ i ].Detach( _nodeLayer );
 				_liveNodes.RemoveAt( i );
 			}
@@ -403,11 +391,9 @@ public sealed partial class NodeGraphView : Grid
 	{
 		Stopwatch sw = Stopwatch.StartNew();
 		int built = 0;
-		while( index < pending.Count && built < RealizeBatchSize )
-		{
+		while( index < pending.Count && built < RealizeBatchSize ) {
 			NodeVisual n = pending[ index++ ];
-			if( !n.IsLive && Intersects( area, n.Box ) )
-			{
+			if( !n.IsLive && Intersects( area, n.Box ) ) {
 				RealizeNode( n );
 				built++;
 			}
@@ -422,17 +408,13 @@ public sealed partial class NodeGraphView : Grid
 		NodeVisual[] expectedNodes,
 		CancellationToken token )
 	{
-		try
-		{
-			while( index < pending.Count )
-			{
+		try {
+			while( index < pending.Count ) {
 				if( !await UiDispatcher.TryYieldSliceAsync( token ) || _overview || !ReferenceEquals( _nodes, expectedNodes ) )
 					return;
 				RealizeSlice( pending, ref index, _realizedArea );
 			}
-		}
-		catch( Exception ex ) when( ex is OperationCanceledException or ObjectDisposedException )
-		{
+		} catch( Exception ex ) when( ex is OperationCanceledException or ObjectDisposedException ) {
 		}
 	}
 
@@ -470,8 +452,7 @@ public sealed partial class NodeGraphView : Grid
 		double z = Zoom;
 		double x = ( at.X - _transform.TranslateX ) / z;
 		double y = ( at.Y - _transform.TranslateY ) / z;
-		for( int i = _nodes.Length - 1; i >= 0; i-- )
-		{
+		for( int i = _nodes.Length - 1; i >= 0; i-- ) {
 			NodeBox b = _nodes[ i ].Box;
 			if( x >= b.X && x <= b.X + b.Width && y >= b.Y && y <= b.Y + b.Height )
 				return b;
@@ -492,8 +473,7 @@ public sealed partial class NodeGraphView : Grid
 	private void UpdateOverviewSelection()
 	{
 		StringBuilder sb = new();
-		foreach( int id in _selectedIds )
-		{
+		foreach( int id in _selectedIds ) {
 			if( !_nodesById.TryGetValue( id, out NodeVisual? n ) )
 				continue;
 			NodeBox b = n.Box;
@@ -508,7 +488,7 @@ public sealed partial class NodeGraphView : Grid
 
 	private static Geometry ParseGeometry( string markup )
 #if WINDOWS
-		=> (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue( typeof( Geometry ), markup );
+		=> ( Geometry )Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue( typeof( Geometry ), markup );
 #else
 		=> markup;
 #endif
@@ -518,7 +498,7 @@ public sealed partial class NodeGraphView : Grid
 	private void OnPointerPressed( object sender, PointerRoutedEventArgs e )
 	{
 		_ctrlAtPress = ( e.KeyModifiers & VirtualKeyModifiers.Control ) != 0 || KeyboardHelper.IsDown( VirtualKey.Control );
-		var point = e.GetCurrentPoint( this );
+		PointerPoint point = e.GetCurrentPoint( this );
 		if( !point.Properties.IsLeftButtonPressed && !point.Properties.IsMiddleButtonPressed )
 			return;
 		_pressAt = point.Position;
@@ -535,8 +515,7 @@ public sealed partial class NodeGraphView : Grid
 		double dy = now.Y - start.Y;
 		if( !_panning && dx * dx + dy * dy < PanDragThresholdSq )
 			return;
-		if( !_panning )
-		{
+		if( !_panning ) {
 			_panning = true;
 			CapturePointer( e.Pointer );
 		}
@@ -560,7 +539,7 @@ public sealed partial class NodeGraphView : Grid
 
 	private void OnPointerWheelChanged( object sender, PointerRoutedEventArgs e )
 	{
-		var point = e.GetCurrentPoint( this );
+		PointerPoint point = e.GetCurrentPoint( this );
 		int delta = point.Properties.MouseWheelDelta;
 		if( delta == 0 )
 			return;
@@ -582,26 +561,21 @@ public sealed partial class NodeGraphView : Grid
 	{
 		bool ctrl = _ctrlAtPress;
 		_ctrlAtPress = false;
-		if( !ctrl )
-		{
+		if( !ctrl ) {
 			Select( node );
 			return;
 		}
 		if( node is null )
 			return;
 
-		if( _selectedIds.Remove( node.Id ) )
-		{
+		if( _selectedIds.Remove( node.Id ) ) {
 			StyleSelection( node.Id );
-			if( node.Id == _selectedId )
-			{
+			if( node.Id == _selectedId ) {
 				GraphNode? next = _selectedIds
 					.Select( id => _nodesById.GetValueOrDefault( id )?.Box.Node )
 					.FirstOrDefault( static n => n is not null );
 				SetPrimary( next );
-			}
-			else if( _overview )
-			{
+			} else if( _overview ) {
 				UpdateOverviewSelection();
 			}
 			return;
@@ -637,8 +611,7 @@ public sealed partial class NodeGraphView : Grid
 	{
 		int? nextId = node?.Id;
 		SelectedNode = node;
-		if( nextId != _selectedId )
-		{
+		if( nextId != _selectedId ) {
 			_litLinks.Clear();
 			_selectedId = nextId;
 			if( nextId is int id && _incidentLinks.TryGetValue( id, out List<int>? incident ) )
@@ -672,13 +645,11 @@ public sealed partial class NodeGraphView : Grid
 		}, box.X, box.Y );
 		string tipSuffix = node.Category.Length > 0 ? "  ·  " + node.Category : "";
 		ToolTipService.SetToolTip( border, $"{node.Path}\n{size}{tipSuffix}" );
-		border.Tapped += ( _, e ) =>
-		{
+		border.Tapped += ( _, e ) => {
 			e.Handled = true;
 			Click( node );
 		};
-		border.DoubleTapped += ( _, e ) =>
-		{
+		border.DoubleTapped += ( _, e ) => {
 			e.Handled = true;
 			NodeInvoked?.Invoke( node );
 		};
@@ -697,16 +668,13 @@ public sealed partial class NodeGraphView : Grid
 		Grid content = new();
 		StackPanel body = new() { Spacing = 1, VerticalAlignment = VerticalAlignment.Top };
 		double headerHeight, used;
-		if( form.Header == HeaderStyle.Strip )
-		{
+		if( form.Header == HeaderStyle.Strip ) {
 			headerHeight = form.HeaderHeight;
 			content.Children.Add( new Border { Background = Brush( header ), CornerRadius = new CornerRadius( r, r, 0, 0 ) } );
 			body.Padding = new Thickness( 12, 7, 12, 6 );
 			body.Children.Add( Text( node.Name, title, FontWeights.SemiBold, p.Text ) );
 			used = headerHeight + 7 + title * 1.4;
-		}
-		else
-		{
+		} else {
 			headerHeight = Math.Min( form.HeaderHeight * scale, inner );
 			content.Children.Add( Band( node, header, title, form, r, size ) );
 			body.Padding = new Thickness( 10, 4, 10, 6 );
@@ -715,14 +683,12 @@ public sealed partial class NodeGraphView : Grid
 
 		content.RowDefinitions.Add( new RowDefinition { Height = new GridLength( headerHeight ) } );
 		content.RowDefinitions.Add( new RowDefinition { Height = new GridLength( 1, GridUnitType.Star ) } );
-		if( form.ShowSizeLine && inner - used > 14 )
-		{
+		if( form.ShowSizeLine && inner - used > 14 ) {
 			string flags = ( node.CheckedOut ? "  ·  checked out" : "" ) + ( node.Deleted ? "  ·  deleted" : "" );
 			body.Children.Add( Text( size + flags, 11 * Math.Min( scale, 1.2 ), FontWeights.Normal, p.Text ) );
 			used += 16;
 		}
-		if( form.ShowFolder && inner - used > 16 )
-		{
+		if( form.ShowFolder && inner - used > 16 ) {
 			int lastSep = node.Path.LastIndexOfAny( [ '\\', '/' ] );
 			string folder = lastSep > 0 ? node.Path[ ..lastSep ].Replace( '/', '\\' ) : "";
 			body.Children.Add( Text( folder, 10.5, FontWeights.Normal, p.SubText ) );
@@ -754,14 +720,12 @@ public sealed partial class NodeGraphView : Grid
 				}
 				: null;
 
-		if( side is not null )
-		{
+		if( side is not null ) {
 			Grid.SetColumn( side, 1 );
 			row.Children.Add( side );
 		}
 
-		return new Border
-		{
+		return new Border {
 			Background = form.Header == HeaderStyle.Gradient ? GradientBrush( color ) : Brush( color ),
 			CornerRadius = new CornerRadius( r, r, 0, 0 ),
 			Padding = new Thickness( 10, 0, 8, 0 ),
@@ -772,8 +736,7 @@ public sealed partial class NodeGraphView : Grid
 	private Border DropShadow( NodeBox box )
 	{
 		double d = _theme.Form.ShadowDepth;
-		return Positioned( new Border
-		{
+		return Positioned( new Border {
 			Width = box.Width,
 			Height = box.Height,
 			CornerRadius = new CornerRadius( _theme.Form.CornerRadius + 1 ),
@@ -782,8 +745,7 @@ public sealed partial class NodeGraphView : Grid
 		}, box.X + d * 0.4, box.Y + d );
 	}
 
-	private TextBlock Text( string text, double size, Windows.UI.Text.FontWeight weight, uint color ) => new()
-	{
+	private TextBlock Text( string text, double size, Windows.UI.Text.FontWeight weight, uint color ) => new() {
 		Text = text,
 		FontSize = size,
 		FontWeight = weight,
@@ -798,8 +760,7 @@ public sealed partial class NodeGraphView : Grid
 		GraphForm form = _theme.Form;
 		GraphPalette p = _theme.Palette;
 		double size = form.PortSize;
-		return Positioned( new Ellipse
-		{
+		return Positioned( new Ellipse {
 			Width = size,
 			Height = size,
 			Fill = Brush( form.HollowPorts ? p.Body : p.Port ),
@@ -816,8 +777,9 @@ public sealed partial class NodeGraphView : Grid
 		bool grid = _theme.Form.ShowGrid;
 		if( _drawExtent.IsEmpty || ActualWidth <= 0 || ActualHeight <= 0 || ( _links.Length == 0 && !_overview && !grid ) )
 			return;
-		if( ComputeRasterTarget( force, grid ) is not var (area, scale) )
+		if( this.ComputeRasterTarget( force, grid ) is not (Rect area, double scale ) ) {
 			return;
+		}
 
 		CancellationToken token = CtsHelper.Replace( ref _rasterCts ).Token;
 		_rasterArea = area;
@@ -865,23 +827,20 @@ public sealed partial class NodeGraphView : Grid
 	private void UpdateLitLinks()
 	{
 		CtsHelper.CancelAndDispose( ref _litCts );
-		if( _litLinks.Count == 0 || _rasterArea.IsEmpty || _rasterScale <= 0 )
-		{
+		if( _litLinks.Count == 0 || _rasterArea.IsEmpty || _rasterScale <= 0 ) {
 			_litImage.Source = null;
 			return;
 		}
 
 		List<EdgeRoute> routes = new( _litLinks.Count );
 		Rect area = Rect.Empty;
-		foreach( int i in _litLinks )
-		{
+		foreach( int i in _litLinks ) {
 			LinkVisual lv = _links[ i ];
 			routes.Add( lv.Route );
 			UnionRect( ref area, lv.Bounds );
 		}
 		area.Intersect( _rasterArea );
-		if( area.IsEmpty )
-		{
+		if( area.IsEmpty ) {
 			_litImage.Source = null;
 			return;
 		}
@@ -914,16 +873,14 @@ public sealed partial class NodeGraphView : Grid
 
 		if( overviewNodes is not null && overviewPalette is not null
 			&& !await RenderRasterAsync( _boxImage, links, area, "graph's links",
-				() => LinkRaster.Render( request with
-				{
+				() => LinkRaster.Render( request with {
 					Style = LinkStyle.Curve,
 					GridSpacing = 0,
 					Boxes = OverviewBoxes( overviewNodes, overviewPalette, area ),
 				}, token ), token ) )
 			return;
 
-		if( links.Length == 0 && request.GridSpacing <= 0 )
-		{
+		if( links.Length == 0 && request.GridSpacing <= 0 ) {
 			_linkImage.Source = null;
 			return;
 		}
@@ -945,20 +902,15 @@ public sealed partial class NodeGraphView : Grid
 		Func<LinkRasterImage> render,
 		CancellationToken token )
 	{
-		try
-		{
+		try {
 			LinkRasterImage? image = await Task.Run( () => token.IsCancellationRequested ? null : render() );
 			if( image is null || token.IsCancellationRequested || !ReferenceEquals( expectedLinks, _links ) )
 				return false;
 			Place( target, image, area );
 			return true;
-		}
-		catch( OperationCanceledException )
-		{
+		} catch( OperationCanceledException ) {
 			return false;
-		}
-		catch( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( nameof( NodeGraphView ), $"Drawing the {label} failed: {ex.Message}", ex );
 			return false;
 		}
@@ -967,8 +919,7 @@ public sealed partial class NodeGraphView : Grid
 	private static void Place( Image target, LinkRasterImage image, Rect area )
 	{
 		WriteableBitmap? bitmap = target.Source as WriteableBitmap;
-		if( bitmap is null || bitmap.PixelWidth != image.Width || bitmap.PixelHeight != image.Height )
-		{
+		if( bitmap is null || bitmap.PixelWidth != image.Width || bitmap.PixelHeight != image.Height ) {
 			bitmap = new WriteableBitmap( image.Width, image.Height );
 			target.Source = bitmap;
 		}
@@ -998,8 +949,7 @@ public sealed partial class NodeGraphView : Grid
 		double maxX = Math.Max( r.FromX, r.ToX );
 		double minY = Math.Min( r.FromY, r.ToY );
 		double maxY = Math.Max( r.FromY, r.ToY );
-		foreach( (double x, double y) in r.BendPoints )
-		{
+		foreach( (double x, double y) in r.BendPoints ) {
 			minX = Math.Min( minX, x );
 			maxX = Math.Max( maxX, x );
 			minY = Math.Min( minY, y );
@@ -1044,8 +994,7 @@ public sealed partial class NodeGraphView : Grid
 		=> GetOrCreateBrush( _brushCache, argb, 256, static c => new SolidColorBrush( UiColors.ToUiColor( c ) ) );
 
 	private LinearGradientBrush GradientBrush( uint color )
-		=> GetOrCreateBrush( _gradientCache, color, 64, static c => new LinearGradientBrush
-		{
+		=> GetOrCreateBrush( _gradientCache, color, 64, static c => new LinearGradientBrush {
 			StartPoint = new Point( 0, 0 ),
 			EndPoint = new Point( 1, 1 ),
 			GradientStops =
@@ -1073,7 +1022,7 @@ public sealed partial class NodeGraphView : Grid
 	private static uint Mix( uint a, uint b, double t )
 	{
 		uint Channel( int shift )
-			=> (uint)Math.Round( ( ( a >> shift ) & 0xFF ) * ( 1 - t ) + ( ( b >> shift ) & 0xFF ) * t ) << shift;
+			=> ( uint )Math.Round( ( ( a >> shift ) & 0xFF ) * ( 1 - t ) + ( ( b >> shift ) & 0xFF ) * t ) << shift;
 		return ( a & 0xFF000000 ) | Channel( 16 ) | Channel( 8 ) | Channel( 0 );
 	}
 }

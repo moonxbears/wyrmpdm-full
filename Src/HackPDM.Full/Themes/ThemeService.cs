@@ -105,9 +105,10 @@ public sealed class FullThemeService : IThemeController
 	public (PaletteName Palette, FormName Form) ResolveStartupTheme( ThemeSettings saved )
 	{
 #if SMOKE_TESTS
-		if( _smoke?.IsEnabled == true
-			&& Environment.GetEnvironmentVariable( SmokeThemeVariable )?.Split( ':' ) is [ var palette, var form ] )
+		if( this._smoke?.IsEnabled == true
+			&& Environment.GetEnvironmentVariable( SmokeThemeVariable )?.Split( ':' ) is [ string palette, string form ] ) {
 			return (ThemePresets.ParsePalette( palette ), ThemePresets.ParseForm( form ));
+		}
 #endif
 		return (saved.ResolvePalette( SystemIsDark ), saved.Form);
 	}
@@ -123,8 +124,7 @@ public sealed class FullThemeService : IThemeController
 		(PaletteName palette, FormName form) = ResolveStartupTheme( savedTheme );
 
 		_settings = ThemeRules.CloneSettings( savedTheme );
-		if( !_settings.FollowsSystem )
-		{
+		if( !_settings.FollowsSystem ) {
 			_settings.Palette = palette;
 			_settings.Mode = ThemePresets.Palette( palette ).IsDark ? AppThemeMode.Dark : AppThemeMode.Light;
 		}
@@ -154,8 +154,7 @@ public sealed class FullThemeService : IThemeController
 		_roots.Add( new( root ) );
 		EnsureOwnedBackground( root );
 		ApplyMode( root );
-		if( !_bindingsPrewarmed && window.DispatcherQueue is { } dq )
-		{
+		if( !_bindingsPrewarmed && window.DispatcherQueue is { } dq ) {
 			_bindingsPrewarmed = true;
 			dq.TryEnqueue( DispatcherQueuePriority.Low, PrewarmThemeBindings );
 		}
@@ -198,8 +197,7 @@ public sealed class FullThemeService : IThemeController
 		bool changed = _settings.ShowTreeBranchLines != show;
 		if( changed )
 			_settings.ShowTreeBranchLines = show;
-		if( persistImmediately )
-		{
+		if( persistImmediately ) {
 			_savedSettings.ShowTreeBranchLines = show;
 			ThemeSettings current = _configStore.GlobalData.GetTheme();
 			current.ShowTreeBranchLines = show;
@@ -255,13 +253,10 @@ public sealed class FullThemeService : IThemeController
 	{
 		ThemeSettings previousGlobal = _configStore.GlobalData.GetTheme();
 		ThemeSettings snapshot = PrepareSaveSnapshot();
-		try
-		{
+		try {
 			await _configStore.SaveAsync();
 			_savedSettings = snapshot;
-		}
-		catch
-		{
+		} catch {
 			_configStore.GlobalData.SetTheme( previousGlobal );
 			throw;
 		}
@@ -296,8 +291,7 @@ public sealed class FullThemeService : IThemeController
 		Thickness panelThickness = new( f.PanelBorderThickness );
 		resources[ PanelCornerKey ] = panelCorner;
 		resources[ PanelThicknessKey ] = panelThickness;
-		foreach( string key in (string[])[ "Default", "Light", "Dark" ] )
-		{
+		foreach( string key in ( string[] )[ "Default", "Light", "Dark" ] ) {
 			if( TryGetThemeDict( resources, key ) is not { } td )
 				continue;
 			td[ PanelCornerKey ] = panelCorner;
@@ -307,13 +301,14 @@ public sealed class FullThemeService : IThemeController
 		uint lightPanelStroke = ThemePresets.PanelStroke( resolved.IsDark ? ThemePresets.Palette( PaletteName.Light ) : resolved, f );
 		uint darkPanelStroke = ThemePresets.PanelStroke( resolved.IsDark ? resolved : ThemePresets.Palette( PaletteName.Dark ), f );
 		RecolorIn( resources, PanelStrokeKey, activePanelStroke );
-		foreach( var (key, stroke) in new[] { ("Default", activePanelStroke), ("Light", lightPanelStroke), ("Dark", darkPanelStroke) } )
-		{
-			if( TryGetThemeDict( resources, key ) is { } td )
+		foreach( (string key, uint stroke) in new[] { ("Default", activePanelStroke), ("Light", lightPanelStroke), ("Dark", darkPanelStroke) } ) {
+			if( TryGetThemeDict( resources, key ) is { } td ) {
 				RecolorIn( td, PanelStrokeKey, stroke );
+			}
 		}
-		foreach( var (dictKey, scheme) in new[] { ("Default", active), ("Light", light), ("Dark", dark) } )
-			RecolorThemeDictionaries( resources, dictKey, scheme, MaterialRoles.FluentBrushes( scheme ) );
+		foreach( (string dictKey, IReadOnlyDictionary<string, uint> scheme) in new[] { ("Default", active), ("Light", light), ("Dark", dark) } ) {
+			this.RecolorThemeDictionaries( resources, dictKey, scheme, MaterialRoles.FluentBrushes( scheme ) );
+		}
 		if( !deferCompactRemoval && !f.CompactDensity && FindCompactDictionary( resources ) is { } compact )
 			resources.MergedDictionaries.Remove( compact );
 		_startupApplied = (palette, highContrastText, active);
@@ -331,8 +326,7 @@ public sealed class FullThemeService : IThemeController
 		colorOverride.ThemeDictionaries[ "Dark" ] = BuildThemeColors( darkScheme );
 		int themes = 0;
 #pragma warning disable CS0618
-		foreach( BaseTheme theme in EnumerateDictionaries( resources ).OfType<BaseTheme>() )
-		{
+		foreach( BaseTheme theme in EnumerateDictionaries( resources ).OfType<BaseTheme>() ) {
 			theme.ColorOverrideDictionary = colorOverride;
 			themes++;
 		}
@@ -340,12 +334,11 @@ public sealed class FullThemeService : IThemeController
 		if( themes == 0 )
 			HackLogger.Warn( nameof( FullThemeService ), "No Material theme found in the app resources; the color preset only recolors brushes." );
 
-		foreach( var (key, scheme, isDark) in new[] { ("Default", activeScheme, activeIsDark), ("Light", lightScheme, false), ("Dark", darkScheme, true) } )
-		{
-			if( TryGetThemeDict( resources, key ) is not { } td )
+		foreach( (string key, IReadOnlyDictionary<string, uint> scheme, bool isDark) in new[] { ("Default", activeScheme, activeIsDark), ("Light", lightScheme, false), ("Dark", darkScheme, true) } ) {
+			if( TryGetThemeDict( resources, key ) is not { } td ) {
 				continue;
-			foreach( string role in MaterialRoles.Names.Where( MaterialRoles.IsAppRole ) )
-			{
+			}
+			foreach( string role in MaterialRoles.Names.Where( MaterialRoles.IsAppRole ) ) {
 				td[ MaterialRoles.ColorKey( role ) ] = UiColors.ToUiColor( scheme[ role ] );
 				RecolorIn( td, MaterialRoles.BrushKey( role ), scheme[ role ] );
 			}
@@ -355,8 +348,9 @@ public sealed class FullThemeService : IThemeController
 		static ResourceDictionary BuildThemeColors( IReadOnlyDictionary<string, uint> scheme )
 		{
 			ResourceDictionary colors = new();
-			foreach( var (role, colorKey) in NonAppMaterialColorKeys )
+			foreach( (string role, string colorKey) in NonAppMaterialColorKeys ) {
 				colors[ colorKey ] = UiColors.ToUiColor( scheme[ role ] );
+			}
 			return colors;
 		}
 	}
@@ -369,31 +363,29 @@ public sealed class FullThemeService : IThemeController
 		IReadOnlyDictionary<string, uint> fluentBrushes = MaterialRoles.FluentBrushes( scheme );
 		ResourceDictionary resources = Application.Current.Resources;
 
-		foreach( var (key, role) in MaterialRoles.AppBrushes )
+		foreach( (string key, string role) in MaterialRoles.AppBrushes ) {
 			RecolorIn( resources, key, scheme[ role ] );
-		if( ThemeResources.TryGetBrush<LinearGradientBrush>( MaterialRoles.TabUnderlineBrushKey ) is { GradientStops.Count: >= 4 } underline )
-		{
+		}
+		if( ThemeResources.TryGetBrush<LinearGradientBrush>( MaterialRoles.TabUnderlineBrushKey ) is { GradientStops.Count: >= 4 } underline ) {
 			Color primary = UiColors.ToUiColor( scheme[ MaterialRoles.Primary ] );
 			underline.GradientStops[ ^2 ].Color = primary;
 			underline.GradientStops[ ^1 ].Color = primary;
 		}
 
 		string targetDictKey = targetPalette.IsDark ? "Dark" : "Light";
-		if( PresetApplies )
-		{
-			foreach( string role in MaterialRoles.Names )
+		if( this.PresetApplies ) {
+			foreach( string role in MaterialRoles.Names ) {
 				RecolorIn( resources, MaterialRoles.BrushKey( role ), scheme[ role ] );
-			foreach( var (key, argb) in fluentBrushes )
+			}
+			foreach( (string key, uint argb) in fluentBrushes ) {
 				RecolorIn( resources, key, argb );
-		}
-		else if( fluentBrushes.TryGetValue( "AccentFillColorDefaultBrush", out uint accentArgb ) )
-		{
+			}
+		} else if( fluentBrushes.TryGetValue( "AccentFillColorDefaultBrush", out uint accentArgb ) ) {
 			RecolorIn( resources, "AccentFillColorDefaultBrush", accentArgb );
 		}
 
-		if( !skipThemeDictionaryWalk )
-		{
-			foreach( string dictKey in PresetApplies ? [ targetDictKey, "Default" ] : (string[])[ targetDictKey ] )
+		if( !skipThemeDictionaryWalk ) {
+			foreach( string dictKey in PresetApplies ? [ targetDictKey, "Default" ] : ( string[] )[ targetDictKey ] )
 				RecolorThemeDictionaries( resources, dictKey, scheme, fluentBrushes );
 		}
 		_applied = scheme;
@@ -405,34 +397,36 @@ public sealed class FullThemeService : IThemeController
 		IReadOnlyDictionary<string, uint> scheme,
 		IReadOnlyDictionary<string, uint> fluentBrushes )
 	{
-		foreach( ThemeDictionaryBinding binding in GetThemeBindings( resources, themeKey, fluentBrushes ) )
-		{
-			if( binding.ThemeDictionary is { } td )
-			{
-				foreach( var (role, colorKey) in binding.ColorEntries )
+		foreach( ThemeDictionaryBinding binding in GetThemeBindings( resources, themeKey, fluentBrushes ) ) {
+			if( binding.ThemeDictionary is { } td ) {
+				foreach( (string role, string colorKey) in binding.ColorEntries ) {
 					SetColorIfChanged( td, colorKey, scheme[ role ] );
-				foreach( var (role, brush) in binding.RoleBrushes )
-					SetBrushColor( brush, scheme[ role ] );
-				foreach( var (key, brush) in binding.FluentBrushes )
-				{
-					if( fluentBrushes.TryGetValue( key, out uint argb ) )
-						SetBrushColor( brush, argb );
 				}
-				foreach( var (role, brush) in binding.AppBrushes )
+				foreach( (string role, SolidColorBrush brush) in binding.RoleBrushes ) {
 					SetBrushColor( brush, scheme[ role ] );
-				if( binding.TabUnderlineBrush is { GradientStops.Count: >= 4 } underline )
-				{
+				}
+				foreach( (string key, SolidColorBrush brush) in binding.FluentBrushes ) {
+					if( fluentBrushes.TryGetValue( key, out uint argb ) ) {
+						SetBrushColor( brush, argb );
+					}
+				}
+				foreach( (string role, SolidColorBrush brush) in binding.AppBrushes ) {
+					SetBrushColor( brush, scheme[ role ] );
+				}
+				if( binding.TabUnderlineBrush is { GradientStops.Count: >= 4 } underline ) {
 					Color primary = UiColors.ToUiColor( scheme[ MaterialRoles.Primary ] );
-					if( underline.GradientStops[ ^2 ].Color != primary )
+					if( underline.GradientStops[ ^2 ].Color != primary ) {
 						underline.GradientStops[ ^2 ].Color = primary;
-					if( underline.GradientStops[ ^1 ].Color != primary )
+					}
+					if( underline.GradientStops[ ^1 ].Color != primary ) {
 						underline.GradientStops[ ^1 ].Color = primary;
+					}
 				}
 			}
-			if( binding.OverrideDictionary is { } od )
-			{
-				foreach( var (role, colorKey) in NonAppMaterialColorKeys )
+			if( binding.OverrideDictionary is { } od ) {
+				foreach( (string role, string colorKey) in NonAppMaterialColorKeys ) {
 					SetColorIfChanged( od, colorKey, scheme[ role ] );
+				}
 			}
 		}
 	}
@@ -447,8 +441,7 @@ public sealed class FullThemeService : IThemeController
 			return cached;
 
 		List<ThemeDictionaryBinding> bindings = [];
-		foreach( var (dict, baseTheme) in dictionaries )
-		{
+		foreach( (ResourceDictionary dict, BaseTheme? baseTheme) in dictionaries ) {
 			ResourceDictionary? td = TryGetThemeDict( dict, themeKey );
 			List<(string Role, string ColorKey)> colorEntries = [];
 			List<(string Role, SolidColorBrush Brush)> roleBrushes = [];
@@ -456,30 +449,26 @@ public sealed class FullThemeService : IThemeController
 			List<(string Role, SolidColorBrush Brush)> appTargets = [];
 			LinearGradientBrush? tabUnderline = null;
 
-			if( td is not null )
-			{
-				foreach( string role in MaterialRoles.Names )
-				{
+			if( td is not null ) {
+				foreach( string role in MaterialRoles.Names ) {
 					string colorKey = MaterialRoles.ColorKey( role );
 					if( td.ContainsKey( colorKey ) )
 						colorEntries.Add( (role, colorKey) );
 					if( td.TryGetValue( MaterialRoles.BrushKey( role ), out object? b ) && b is SolidColorBrush sb )
 						roleBrushes.Add( (role, sb) );
 				}
-				foreach( string key in fluentBrushes.Keys )
-				{
+				foreach( string key in fluentBrushes.Keys ) {
 					if( td.TryGetValue( key, out object? fb ) && fb is SolidColorBrush fsb )
 						fluentTargets.Add( (key, fsb) );
 				}
-				foreach( var (key, role) in MaterialRoles.AppBrushes )
-				{
-					if( td.TryGetValue( key, out object? ab ) && ab is SolidColorBrush asb )
+				foreach( (string key, string role) in MaterialRoles.AppBrushes ) {
+					if( td.TryGetValue( key, out object? ab ) && ab is SolidColorBrush asb ) {
 						appTargets.Add( (role, asb) );
+					}
 				}
 				if( td.TryGetValue( MaterialRoles.TabUnderlineBrushKey, out object? ub )
 					&& ub is LinearGradientBrush lgb
-					&& lgb.GradientStops.Count >= 4 )
-				{
+					&& lgb.GradientStops.Count >= 4 ) {
 					tabUnderline = lgb;
 				}
 			}
@@ -494,8 +483,7 @@ public sealed class FullThemeService : IThemeController
 				|| fluentTargets.Count > 0
 				|| appTargets.Count > 0
 				|| tabUnderline is not null
-				|| od is not null )
-			{
+				|| od is not null ) {
 				bindings.Add( new ThemeDictionaryBinding(
 					td,
 					[ .. colorEntries ],
@@ -533,8 +521,7 @@ public sealed class FullThemeService : IThemeController
 		if( recolorScheme )
 			ApplyScheme();
 		UpdateDerivedBrushes( updatePanel );
-		if( deferNotify )
-		{
+		if( deferNotify ) {
 			if( !applyMode )
 				ApplyToRoots( applyMode: false );
 			ScheduleModeAndThemeChanged( applyMode );
@@ -548,19 +535,16 @@ public sealed class FullThemeService : IThemeController
 	{
 		_pendingApplyMode |= applyMode;
 		int version = ++_themeUpdateVersion;
-		if( DispatcherQueue.GetForCurrentThread() is not { } dq )
-		{
+		if( DispatcherQueue.GetForCurrentThread() is not { } dq ) {
 			FlushPendingMode();
 			ThemeChanged?.Invoke();
 			return;
 		}
-		dq.TryEnqueue( DispatcherQueuePriority.Low, () =>
-		{
+		dq.TryEnqueue( DispatcherQueuePriority.Low, () => {
 			if( version != _themeUpdateVersion )
 				return;
 			FlushPendingMode();
-			dq.TryEnqueue( DispatcherQueuePriority.Low, () =>
-			{
+			dq.TryEnqueue( DispatcherQueuePriority.Low, () => {
 				if( version == _themeUpdateVersion )
 					ThemeChanged?.Invoke();
 			} );
@@ -580,15 +564,14 @@ public sealed class FullThemeService : IThemeController
 		if( Application.Current?.Resources is not { } resources )
 			return;
 		IReadOnlyDictionary<string, uint> fluentBrushes = MaterialRoles.FluentBrushes( _applied );
-		foreach( string key in (string[])[ "Light", "Dark", "Default" ] )
+		foreach( string key in ( string[] )[ "Light", "Dark", "Default" ] )
 			_ = GetThemeBindings( resources, key, fluentBrushes );
 	}
 
 	private void PersistPresetChoice()
 	{
 		ThemeSettings stored = _configStore.GlobalData.GetTheme();
-		foreach( ThemeSettings target in new[] { _savedSettings, stored } )
-		{
+		foreach( ThemeSettings target in new[] { _savedSettings, stored } ) {
 			target.Palette = _settings.Palette;
 			target.Mode = _settings.Mode;
 			target.Form = _settings.Form;
@@ -616,8 +599,7 @@ public sealed class FullThemeService : IThemeController
 		uint rowPressed = ( ( IsDarkActive ? 0x30u : 0x22u ) << 24 ) | onSurfaceRgb;
 		uint dropZone = ( ( IsDarkActive ? 0x33u : 0x28u ) << 24 ) | ( _applied[ MaterialRoles.Primary ] & 0x00FFFFFF );
 		string targetDictKey = IsDarkActive ? "Dark" : "Light";
-		foreach( string dictKey in PresetApplies ? [ targetDictKey, "Default" ] : (string[])[ targetDictKey ] )
-		{
+		foreach( string dictKey in PresetApplies ? [ targetDictKey, "Default" ] : ( string[] )[ targetDictKey ] ) {
 			if( TryGetThemeDict( resources, dictKey ) is not { } td )
 				continue;
 			if( panelStroke is uint stroke )
@@ -635,8 +617,7 @@ public sealed class FullThemeService : IThemeController
 	private void ApplyToRoots( bool applyMode )
 	{
 		ElementTheme targetMode = IsDarkActive ? ElementTheme.Dark : ElementTheme.Light;
-		foreach( FrameworkElement root in LiveRoots() )
-		{
+		foreach( FrameworkElement root in LiveRoots() ) {
 			if( applyMode && root.RequestedTheme != targetMode )
 				root.RequestedTheme = targetMode;
 			UpdateOwnedBackground( root, targetMode );
@@ -674,10 +655,8 @@ public sealed class FullThemeService : IThemeController
 	private void ScheduleCoalescedThemeChanged()
 	{
 		_themeChangePending = true;
-		if( _coalesceTimer is null )
-		{
-			if( DispatcherQueue.GetForCurrentThread() is not { } queue )
-			{
+		if( _coalesceTimer is null ) {
+			if( DispatcherQueue.GetForCurrentThread() is not { } queue ) {
 				FlushDeferredThemeChanged();
 				return;
 			}
@@ -710,10 +689,11 @@ public sealed class FullThemeService : IThemeController
 
 	private bool MatchesStartupApplied( PaletteName palette )
 	{
-		if( _startupApplied is not var (appliedPalette, appliedHc, appliedScheme)
+		if( this._startupApplied is not (PaletteName appliedPalette, bool appliedHc, IReadOnlyDictionary<string, uint> appliedScheme )
 			|| appliedPalette != palette
-			|| appliedHc != HighContrastText )
+			|| appliedHc != this.HighContrastText ) {
 			return false;
+		}
 		AppPalette target = ThemePresets.Palette( palette );
 		IReadOnlyDictionary<string, uint> scheme = ThemeRules.DisplayScheme(
 			target, _settings.OverridesFor( target.IsDark ), HighContrastText );
@@ -726,8 +706,7 @@ public sealed class FullThemeService : IThemeController
 		_ = ThemeRules.DropUnknownOverrides( _savedSettings );
 		if( ThemeRules.DropUnknownOverrides( storedTheme ) > 0 )
 			_configStore.GlobalData.SetTheme( storedTheme );
-		if( dropped > 0 )
-		{
+		if( dropped > 0 ) {
 			HackLogger.Info(
 				nameof( FullThemeService ),
 				$"Reset {dropped} saved theme color(s) from the old Windows-style color list; the Theme Editor now edits Material colors." );
@@ -736,17 +715,16 @@ public sealed class FullThemeService : IThemeController
 
 	private void EnsureOwnedBackground( FrameworkElement root )
 	{
-		switch( root )
-		{
+		switch( root ) {
 			case Panel { Background: null } p:
-				p.Background = CreateOwnedBackground( root );
-				break;
+			p.Background = CreateOwnedBackground( root );
+			break;
 			case Control { Background: null } c:
-				c.Background = CreateOwnedBackground( root );
-				break;
+			c.Background = CreateOwnedBackground( root );
+			break;
 			case Border { Background: null } b:
-				b.Background = CreateOwnedBackground( root );
-				break;
+			b.Background = CreateOwnedBackground( root );
+			break;
 		}
 	}
 
@@ -760,8 +738,7 @@ public sealed class FullThemeService : IThemeController
 	private IEnumerable<FrameworkElement> LiveRoots()
 	{
 		_roots.RemoveAll( static r => !r.TryGetTarget( out _ ) );
-		for( int i = 0; i < _roots.Count; i++ )
-		{
+		for( int i = 0; i < _roots.Count; i++ ) {
 			if( _roots[ i ].TryGetTarget( out FrameworkElement? root ) )
 				yield return root;
 		}
@@ -770,8 +747,7 @@ public sealed class FullThemeService : IThemeController
 	private static IEnumerable<ResourceDictionary> EnumerateDictionaries( ResourceDictionary root )
 	{
 		yield return root;
-		foreach( ResourceDictionary merged in root.MergedDictionaries )
-		{
+		foreach( ResourceDictionary merged in root.MergedDictionaries ) {
 			foreach( ResourceDictionary nested in EnumerateDictionaries( merged ) )
 				yield return nested;
 		}

@@ -33,6 +33,7 @@ When compiled with `-p:EnableAutomationAdapter=true`, `HackApp.ConfigureEditionM
 | `HACKPDM_AUTOMATION_READONLY` | `AutomationReadOnly` | `false` | Blocks all commands without `AutomationHints.ReadOnly`. |
 | `HACKPDM_AUTOMATION_NO_DESTRUCTIVE` | `AutomationNoDestructive` | `false` | Sets `AllowDestructive = false`, blocking commands marked `AutomationHints.Destructive` (and `pdm.undo_checkout` with `revert_local_changes: true`). |
 | `HACKPDM_AUTOMATION_DENY` | *(none)* | *(empty)* | Comma- or semicolon-separated deny list of exact command names or `category.*` wildcards (e.g., `pdm.permanent_delete,settings.*`). |
+| `HACKPDM_AUTOMATION_SCREENSHOT_DIR` | *(none)* | *(empty)* | Additional allowlisted root directory for `ui.screenshot` `save_path` (absolute `.png` paths only; allowed alongside `Path.GetTempPath()`, `PdmConstants.TemporaryPath`, and `AppDataPaths.Data`). Writing screenshots to disk is denied when `ReadOnly` is enabled or `AllowDestructive` is `false`. |
 | `HACKPDM_AUTOMATION_PLUGINS` | *(none)* | *(empty)* | `Path.PathSeparator`-delimited list of `.dll` paths or directories loaded by `AutomationPluginLoader` for exported `IAutomationPlugin` implementations. |
 
 ---
@@ -69,7 +70,7 @@ When `AutomationBridgeServer` starts, it cleans stale `bridge-<deadPid>.json` fi
 
 ### Handshake & Built-In RPC Methods
 
-Every connection **must** authenticate on its first message using `initialize` with the discovery `token` (verified via `CryptographicOperations.FixedTimeEquals`):
+Every connection **must** authenticate on its first message using `initialize` with the discovery `token` (verified via SHA-256 + `CryptographicOperations.FixedTimeEquals`):
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"token":"<token>","clientName":"e2e"}}
@@ -116,7 +117,7 @@ All automation and protocol adapters share `HackPDM.Core.Application.PdmExecutio
 
 ### `PdmPolicyCommandGuard` & Parity Invariants
 
-`HackPDM.Adapters.Common.PdmPolicyCommandGuard` enforces `AllowDestructive` parity across **all** adapter hosts (`PolicyGuardedWorkflowService` in `WyrmPdmClient`, `RestWorkflowDispatcher`, `PdmWorkflowGrpcService`, GraphQL `Mutation`, and `McpToolExecutor`), rejecting conditional destructive flags with `PdmErrorCode.PolicyDenied` when `AllowDestructive == false`:
+`HackPDM.Adapters.Common.PdmPolicyCommandGuard` enforces `AllowDestructive` parity across **all** active adapter hosts (`PolicyGuardedWorkflowService` in `WyrmPdmClient` and `McpToolExecutor`, alongside `AutomationBridge`'s `AutomationPolicy`), rejecting conditional destructive flags with `PdmErrorCode.PolicyDenied` when `AllowDestructive == false`:
 
 - `ExecuteGetLatestCommand.OverwriteLocalModified`
 - `ExecuteUnCheckoutCommand.RevertLocalChanges` (and `ForceOtherMachine` where enforced)
@@ -129,7 +130,7 @@ All automation and protocol adapters share `HackPDM.Core.Application.PdmExecutio
 
 ## 6. Opaque-Box Python E2E Harness (`tests/e2e/`)
 
-The Python stdlib-only E2E suite in `tests/e2e/` builds `Src/HackPDM.Full/HackPDM.Full.csproj` with `-p:EnableAutomationAdapter=true`, starts an isolated PostgreSQL 15 + `wyrmpdm-odoo` container stack (from `.github/odoo-image.env`), launches the desktop client with `HACKPDM_AUTOMATION=1` and isolated `HOME`/`XDG_*`/`HACKPDM_CONFIG_DIR`/`HACKPDM_DATA_DIR`, and drives it over the `AutomationBridge` Unix Domain Socket.
+The Python stdlib-only E2E suite in `tests/e2e/` (Linux/WSL2 + Docker + Xvfb/X11) builds `Src/HackPDM.Full/HackPDM.Full.csproj` with `-p:EnableAutomationAdapter=true`, starts an isolated PostgreSQL 15 + `wyrmpdm-odoo` container stack (from `.github/odoo-image.env`), launches the desktop client with `HACKPDM_AUTOMATION=1`, `HACKPDM_CREDENTIAL_STORE=memory` (fail-closed session-only in-memory credentials; zero disk credential files), `HACKPDM_AUTOMATION_SCREENSHOT_DIR` (scoped to the run's `isolated_home`), and isolated `HOME`/`XDG_*`/`HACKPDM_CONFIG_DIR`/`HACKPDM_DATA_DIR`, and drives it over the `AutomationBridge` Unix Domain Socket.
 
 ```bash
 # Run the full client E2E suite against an isolated Docker stack
@@ -146,18 +147,16 @@ See [`tests/e2e/README.md`](../tests/e2e/README.md) for all CLI flags, `HACKPDM_
 
 ---
 
-## 7. Standalone Protocol Adapters (`HackPDM.Adapters.sln`)
+## 7. Active Adapters (`HackPDM.Adapters.sln`)
 
-All standalone SDK and network/agent adapters live in `HackPDM.Adapters.sln` and wrap `PdmAdapterHost` (`IPdmWorkflowService`, `IPdmReadClient`, `IDependencyGraphService`, `IPdmEventStream`):
+`HackPDM.Adapters.sln` builds the 4 active adapter projects (`Common`, `Api`, `Mcp`, and `AutomationBridge`). The standalone headless adapters (`Common`, `Api`, `Mcp`) wrap `PdmAdapterHost` (`IPdmWorkflowService`, `IPdmReadClient`, `IDependencyGraphService`, `IPdmEventStream`), while `AutomationBridge` is the opt-in in-process UI automation bridge (`-p:EnableAutomationAdapter=true`). (`Rest`, `Grpc`, and `GraphQl` adapters are deferred for future implementation.)
 
 | Project | Purpose & Entry Point |
 |---|---|
-| `HackPDM.Adapters.Api` | In-process `.NET` SDK (`WyrmPdmClient.ConnectAsync` / `FromHost`, `IWyrmPdmClient`, `PolicyGuardedWorkflowService`). |
 | `HackPDM.Adapters.Common` | Shared `PdmAdapterHostBuilder`, `CompositeOperationCatalog`, `PdmPolicyCommandGuard`, `AdapterCallContextFactory`, `OperationJobRegistry`, and `PdmErrorCatalog`. |
-| `HackPDM.Adapters.Rest` | ASP.NET Core Minimal API (`/api/v1/...`, OpenAPI, `PdmPolicyEndpointFilter`, `RestWorkflowDispatcher`). |
-| `HackPDM.Adapters.Grpc` | ASP.NET Core gRPC (`PdmQueryGrpcService`, `PdmWorkflowGrpcService`, `PdmEventGrpcService`, `PdmGraphGrpcService`, `PdmPolicyInterceptor`, `Protos/wyrmpdm/v1/pdm.proto`). |
-| `HackPDM.Adapters.GraphQl` | HotChocolate GraphQL server (`/graphql` + WebSocket subscriptions, DataLoaders, `GraphQlPolicyAuthorizer`). |
+| `HackPDM.Adapters.Api` | In-process `.NET` SDK (`WyrmPdmClient.ConnectAsync` / `FromHost`, `IWyrmPdmClient`, `PolicyGuardedWorkflowService`). |
 | `HackPDM.Adapters.Mcp` | Model Context Protocol server (`--stdio` default, or `--http` bound to `127.0.0.1:5190/mcp` with `WYRMPDM_MCP_TOKEN` bearer auth & `McpHttpSecurityValidator`). Defaults to `AllowDestructive = false` and `RequirePlanConfirmationToken = true`. |
+| `HackPDM.Adapters.AutomationBridge` | Opt-in in-process desktop UI & PDM automation server (`AutomationBridgeModule`, Named Pipe / `AF_UNIX` NDJSON JSON-RPC 2.0, 20-category command surface). |
 
 Build and test the adapters solution with:
 

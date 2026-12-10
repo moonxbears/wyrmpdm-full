@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.IO.Hashing;
 
+using HackPDM.Presentation.Imaging;
+
 namespace HackPDM.Adapters.AutomationBridge.Tests;
 
 public class PngEncoderTests
@@ -23,7 +25,7 @@ public class PngEncoderTests
 		Assert.Equal( 13, ihdr.Length );
 		Assert.Equal( 2u, BinaryPrimitives.ReadUInt32BigEndian( ihdr.AsSpan( 0, 4 ) ) );
 		Assert.Equal( 2u, BinaryPrimitives.ReadUInt32BigEndian( ihdr.AsSpan( 4, 4 ) ) );
-		Assert.Equal( [ (byte)8, (byte)6, (byte)0, (byte)0, (byte)0 ], ihdr[ 8..13 ] );
+		Assert.Equal( [ ( byte )8, ( byte )6, ( byte )0, ( byte )0, ( byte )0 ], ihdr[ 8..13 ] );
 
 		using MemoryStream idatStream = new( chunks[ 1 ].Data );
 		using ZLibStream zlib = new( idatStream, CompressionMode.Decompress );
@@ -60,19 +62,18 @@ public class PngEncoderTests
 	{
 		List<(string, byte[])> chunks = [];
 		int offset = TestKit.PngHeader.Length;
-		while( offset < png.Length )
-		{
+		while( offset < png.Length ) {
 			uint length = BinaryPrimitives.ReadUInt32BigEndian( png.AsSpan( offset, 4 ) );
 			string type = Encoding.ASCII.GetString( png, offset + 4, 4 );
 			byte[] data = png[ ( offset + 8 )..( offset + 8 + (int)length ) ];
 			uint expectedCrc = BinaryPrimitives.ReadUInt32BigEndian( png.AsSpan( offset + 8 + (int)length, 4 ) );
 
 			Crc32 crc = new();
-			crc.Append( png.AsSpan( offset + 4, 4 + (int)length ) );
+			crc.Append( png.AsSpan( offset + 4, 4 + ( int )length ) );
 			Assert.Equal( expectedCrc, crc.GetCurrentHashAsUInt32() );
 
-			chunks.Add( ( type, data ) );
-			offset += 12 + (int)length;
+			chunks.Add( (type, data) );
+			offset += 12 + ( int )length;
 		}
 		Assert.Equal( png.Length, offset );
 		return chunks;

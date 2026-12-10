@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
 
-namespace HackPDM.Full.Presentation.Automation;
+namespace HackPDM.Adapters.AutomationBridge;
 
 /// <summary>
 /// Pure-C# view-model discovery rules: caches <c>ViewModel</c> property metadata and prunes heavy
@@ -10,9 +10,9 @@ namespace HackPDM.Full.Presentation.Automation;
 /// </summary>
 public static class ViewModelRules
 {
-	private static readonly ConcurrentDictionary<Type, PropertyInfo?> ViewModelProperties = new();
+	private static readonly ConcurrentDictionary<Type, PropertyInfo?> s_viewModelProperties = new();
 
-	private static readonly HashSet<string> SkippedTypeNames = new( StringComparer.Ordinal )
+	private static readonly HashSet<string> s_skippedTypeNames = new( StringComparer.Ordinal )
 	{
 		"ItemsControl", "TabView", "NodeGraphView", "TextBlock", "RichTextBlock", "Image", "Shape",
 		"ButtonBase", "TextBox", "PasswordBox", "NumberBox", "ToggleSwitch", "ProgressBar", "ProgressRing",
@@ -21,18 +21,19 @@ public static class ViewModelRules
 	};
 
 	public static PropertyInfo? GetViewModelProperty( Type type )
-		=> ViewModelProperties.GetOrAdd( type, static t =>
+	{
+		return s_viewModelProperties.GetOrAdd( type, static t =>
 			t.GetProperty( "ViewModel", BindingFlags.Public | BindingFlags.Instance ) is { } prop
 			&& prop.GetIndexParameters().Length == 0
 			&& typeof( INotifyPropertyChanged ).IsAssignableFrom( prop.PropertyType )
 				? prop
 				: null );
+	}
 
 	public static bool ShouldSkipSubtreeByTypeHierarchy( Type type )
 	{
-		for( Type? cur = type; cur is not null && cur != typeof( object ); cur = cur.BaseType )
-		{
-			if( SkippedTypeNames.Contains( cur.Name ) )
+		for( Type? cur = type; cur is not null && cur != typeof( object ); cur = cur.BaseType ) {
+			if( s_skippedTypeNames.Contains( cur.Name ) )
 				return true;
 		}
 		return false;

@@ -9,14 +9,14 @@
 
   <Identity
     Name="a996291b-f998-4b0d-bf43-24a28399f485"
-    Publisher="CN=justin"
+    Publisher="CN=WyrmPDM"
     Version="1.0.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="a996291b-f998-4b0d-bf43-24a28399f485" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
     <DisplayName>HackPDM</DisplayName>
-    <PublisherDisplayName>HackPDM</PublisherDisplayName>
+    <PublisherDisplayName>WyrmPDM</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 

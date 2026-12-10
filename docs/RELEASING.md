@@ -13,17 +13,16 @@ HackPDM ships two desktop client editions from separate GitHub repositories shar
 | `HackPdmEdition` | `lite` | `full` |
 | `HackPdmGitHubRepo` | `moonxbears/wyrmpdm` (`wyrmpdm-lite` branch) | `moonxbears/wyrmpdm-full` (`main` branch) |
 | `HackPdmAssetPrefix` | `HackPDM-Lite-` | `HackPDM-` |
-| `HackPdmAllowLegacyScalarFallback` | `false` | `true` |
 | Windows Installer (`AppId`) | `installer/HackPDM-Lite.iss` (`{{C8F2E4A1-7B3D-4E91-9A5C-6D0F1B8E2A37}}`) | `installer/HackPDM.iss` (`{{A996291B-F998-4B0D-BF43-24A28399F485}}`) |
 | Windows Install Dir | `%LOCALAPPDATA%\Programs\HackPDM-Lite` | `%LOCALAPPDATA%\Programs\HackPDM` |
 
-Keeping distinct `HackPdmGitHubRepo` and `AppId` values allows Lite and Full to release independently to their respective GitHub Releases pages and coexist on the same Windows workstation without overwriting each other.
+Keeping distinct `HackPdmGitHubRepo` and `AppId` values allows Lite and Full to release independently to their respective GitHub Releases pages and coexist on the same Windows workstation without overwriting each other. Client-side `HackPdmAllowLegacyScalarFallback` is retired — both Lite and Full clients consume Schema-1 `hp.settings.client_releases_json` exclusively.
 
 ---
 
 ## 2. Lockstep Release Sequence (`wyrmpdm-lite` -> `deps/lite` -> `wyrmpdm-full`)
 
-Never patch `deps/lite` inside `wyrmpdm-full`. Both `windows-release.yml` and `desktop-release.yml` in `wyrmpdm-full` fail immediately if `wyrmpdm-full` tag `vX.Y.Z` does not match `git -C deps/lite describe --tags --exact-match HEAD`.
+Coordinated cross-repo edits across `deps/lite` and `wyrmpdm-full` are permitted during development while preserving strict upward-only dependency flow (`wyrmpdm-odoo -> wyrmpdm-lite -> wyrmpdm-full`) and zero `HackPDM.Full*` knowledge in `deps/lite`. Always commit and push `deps/lite` to `origin/wyrmpdm-lite` before pushing `wyrmpdm-full` (enable `.githooks/pre-push` via `git config core.hooksPath .githooks`; on Windows, use `scripts/push-all.ps1`). For releases, always tag and release `wyrmpdm-lite` first: both `windows-release.yml` and `desktop-release.yml` in `wyrmpdm-full` fail immediately if `wyrmpdm-full` tag `vX.Y.Z` does not match `git -C deps/lite describe --tags --exact-match HEAD`.
 
 ### Step 1 — Release `wyrmpdm-lite` (`moonxbears/wyrmpdm`)
 
@@ -84,9 +83,9 @@ git commit -m "chore(deps): bump deps/lite to vX.Y.Z"
 
 ## 4. Linux & macOS Packaging & Manual `.tar.gz` Updates (`desktop-release.yml`)
 
-`.github/workflows/desktop-release.yml` builds self-contained `net10.0-desktop` archives across `linux-x64` (`ubuntu-latest`), `osx-arm64` (`macos-14`), and `osx-x64` (`macos-13`):
+`.github/workflows/desktop-release.yml` builds self-contained `net10.0-desktop` archives across `linux-x64` (`ubuntu-latest`, `-p:Platform=x64`), `osx-arm64` (`macos-14`, `-p:Platform=ARM64`), and `osx-x64` (`macos-15-intel`, `-p:Platform=x64`):
 
-1. **Test & Publish:** Runs `HackPDM.Full.Tests` and publishes self-contained `net10.0-desktop`.
+1. **Test & Publish:** Runs `HackPDM.Full.Tests` and publishes self-contained `net10.0-desktop` with `-p:Platform=${{ matrix.platform }}` (`x64` for `linux-x64`/`osx-x64`, `ARM64` for `osx-arm64`).
 2. **Zero-Adapter & Asset Audit:** Asserts zero `HackPDM.Adapters.*` and server-framework DLLs, `16` TTF fonts, `224` Icons SVGs, and `9` StatusIcons SVGs (Lite asserts `86` Icons, `9` StatusIcons, `0` Fonts, and strict `HackPDM.(Lite|Core|Presentation)` allowlist).
 3. **Linux Desktop Entry (`linux-x64` only):** Copies `packaging/linux/hackpdm.desktop` and executable `packaging/linux/install-desktop-entry.sh` into `publish/HackPDM/`. Running `./install-desktop-entry.sh` after extraction installs `hackpdm.png` (`Assets/Square150x150Logo.scale-200.png`) and writes `~/.local/share/applications/hackpdm.desktop` pointing `Exec=` to the extracted binary.
 4. **Archive & SHA-256:** Produces `HackPDM-<version>-<rid>.tar.gz` + `.sha256` (extracting to `HackPDM/`).
@@ -142,4 +141,4 @@ Odoo enforces minimum client versions (`hp.settings` `client_version`) and adver
   ```
   - Uses optimistic concurrency (`write_date` check, up to 3 attempts) so publishing one `(edition, rid)` entry never clobbers sibling editions or platforms.
   - Enforces `https://` URLs or UNC `\\server\share\...` paths and 64-character lowercase hex SHA-256 digests (`P2-9` client parity).
-  - `--update-legacy-scalars` updates legacy `client_version`, `client_latest_version`, `client_download_url`, and `client_download_sha256` keys (used for Full compatibility; Lite keeps `HackPdmAllowLegacyScalarFallback=false`).
+  - `--update-legacy-scalars` keeps legacy `client_version`, `client_latest_version`, `client_download_url`, and `client_download_sha256` Odoo `hp.settings` keys in sync alongside `client_releases_json` for server/older-client compatibility (current Lite and Full clients have retired `HackPdmAllowLegacyScalarFallback` and consume Schema-1 `client_releases_json` exclusively).

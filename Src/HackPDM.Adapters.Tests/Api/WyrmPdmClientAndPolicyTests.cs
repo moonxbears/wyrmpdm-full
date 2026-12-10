@@ -146,4 +146,46 @@ public sealed class WyrmPdmClientAndPolicyTests
 		await client.DisposeAsync();
 		Assert.True( workflow.PrepareForShutdownCalled );
 	}
+
+	[Fact]
+	public async Task PolicyGuardedWorkflowService_ResumeOperations_ResolveFromCoreCatalogWithoutFallbacks()
+	{
+		FakeSessionContext session = new( PdmExecutionPolicy.ReadOnlyDefault );
+		FakeWorkflowService inner = new();
+		CompositeOperationCatalog catalog = new( CoreOperationCatalog.Instance, includeFullGraphExtensions: true );
+		PolicyGuardedWorkflowService guarded = new( inner, session, new PdmPolicyGate(), catalog );
+
+		PdmResult<DownloadOutcomeDto> resumeDenied = await guarded.ExecuteResumeDownloadAsync();
+		Assert.False( resumeDenied.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, resumeDenied.Error?.Code );
+
+		PdmResult clearDenied = await guarded.ClearResumableDownloadAsync();
+		Assert.False( clearDenied.IsSuccess );
+		Assert.Equal( PdmErrorCode.PolicyDenied, clearDenied.Error?.Code );
+		Assert.Empty( inner.InvokedOperations );
+
+		session.Policy = PdmExecutionPolicy.HeadlessSafeDefault;
+		Assert.True( ( await guarded.ExecuteResumeDownloadAsync() ).IsSuccess );
+		Assert.True( ( await guarded.ClearResumableDownloadAsync() ).IsSuccess );
+		Assert.Contains( "pdm.execute_resume_download", inner.InvokedOperations );
+		Assert.Contains( "pdm.clear_resumable_download", inner.InvokedOperations );
+
+		PolicyGuardedWorkflowService uncatalogued = new( inner, session, new PdmPolicyGate(), new EmptyOperationCatalog() );
+		await Assert.ThrowsAsync<InvalidOperationException>( () => uncatalogued.ExecuteResumeDownloadAsync() );
+		await Assert.ThrowsAsync<InvalidOperationException>( () => uncatalogued.ClearResumableDownloadAsync() );
+	}
+
+	private sealed class EmptyOperationCatalog : IOperationCatalog
+	{
+		public IReadOnlyList<OperationDescriptor> GetAll()
+		{
+			return [];
+		}
+
+		public bool TryGet( string name, out OperationDescriptor descriptor )
+		{
+			descriptor = null!;
+			return false;
+		}
+	}
 }

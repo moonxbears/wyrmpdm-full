@@ -2,10 +2,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 
-using HackPDM.Adapters.GraphQl;
-using HackPDM.Adapters.Grpc;
 using HackPDM.Adapters.Mcp;
-using HackPDM.Adapters.Rest;
 
 using NetArchTest.Rules;
 
@@ -13,38 +10,32 @@ namespace HackPDM.Adapters.Tests.Architecture;
 
 public sealed class AdapterParityArchitectureTests
 {
-	private static readonly Assembly CommonAssembly = typeof( PdmAdapterHostBuilder ).Assembly;
-	private static readonly Assembly ApiAssembly = typeof( WyrmPdmClient ).Assembly;
-	private static readonly Assembly McpAssembly = typeof( McpToolCatalogAdapter ).Assembly;
-	private static readonly Assembly RestAssembly = typeof( WyrmPdmRestExtensions ).Assembly;
-	private static readonly Assembly GrpcAssembly = typeof( WyrmPdmGrpcExtensions ).Assembly;
-	private static readonly Assembly GraphQlAssembly = typeof( WyrmPdmGraphQlExtensions ).Assembly;
+	private static readonly Assembly s_commonAssembly = typeof( PdmAdapterHostBuilder ).Assembly;
+	private static readonly Assembly s_apiAssembly = typeof( WyrmPdmClient ).Assembly;
+	private static readonly Assembly s_mcpAssembly = typeof( McpToolCatalogAdapter ).Assembly;
 
-	private static readonly Assembly[] PureNet10AdapterAssemblies =
+	private static readonly Assembly[] s_pureNet10AdapterAssemblies =
 	[
-		CommonAssembly,
-		ApiAssembly,
-		McpAssembly,
-		RestAssembly,
-		GrpcAssembly,
-		GraphQlAssembly,
+		s_commonAssembly,
+		s_apiAssembly,
+		s_mcpAssembly,
 	];
 
-	private static readonly Type[] ForbiddenCoreInterfaces =
+	private static readonly Type[] s_forbiddenCoreInterfaces =
 	[
 		typeof( IPdmWorkflowService ),
 		typeof( IPdmReadClient ),
 		typeof( IOdooReadOnlyGateway ),
 	];
 
-	private static readonly string[] ForbiddenCoreInterfaceNames =
+	private static readonly string[] s_forbiddenCoreInterfaceNames =
 	[
 		typeof( IPdmWorkflowService ).FullName!,
 		typeof( IPdmReadClient ).FullName!,
 		typeof( IOdooReadOnlyGateway ).FullName!,
 	];
 
-	private static readonly string[] ForbiddenDependencyTokens =
+	private static readonly string[] s_forbiddenDependencyTokens =
 	[
 		"HackPDM.Core.Ops",
 		"OdooRpc",
@@ -58,7 +49,14 @@ public sealed class AdapterParityArchitectureTests
 		"System.Net.Sockets.TcpClient",
 	];
 
-	private static readonly string[] ForbiddenUiAndEditionAssemblyPrefixes =
+	private static readonly string[] s_forbiddenEditionAssembliesForAllAdapters =
+	[
+		"HackPDM.Lite",
+		"HackPDM.Full.Presentation",
+		"HackPDM.Full.Theming",
+	];
+
+	private static readonly string[] s_forbiddenUiAndEditionAssemblyPrefixes =
 	[
 		"Microsoft.UI.",
 		"Uno.",
@@ -70,13 +68,18 @@ public sealed class AdapterParityArchitectureTests
 		"HackPDM.Presentation",
 	];
 
+	private static readonly string[] s_deferredAdapterAssemblies =
+	[
+		"HackPDM.Adapters.Rest",
+		"HackPDM.Adapters.Grpc",
+		"HackPDM.Adapters.GraphQl",
+	];
+
 	[Fact]
 	public void AllPureNet10Adapters_NeverImplement_CoreWorkflowOrReadPorts()
 	{
-		foreach( Assembly asm in PureNet10AdapterAssemblies )
-		{
-			foreach( Type iface in ForbiddenCoreInterfaces )
-			{
+		foreach( Assembly asm in s_pureNet10AdapterAssemblies ) {
+			foreach( Type iface in s_forbiddenCoreInterfaces ) {
 				TestResult result = Types.InAssembly( asm )
 					.That()
 					.ImplementInterface( iface )
@@ -94,16 +97,10 @@ public sealed class AdapterParityArchitectureTests
 	[Fact]
 	public void AllPureNet10Adapters_HaveZeroUiReferences()
 	{
-		foreach( Assembly asm in PureNet10AdapterAssemblies )
-		{
+		foreach( Assembly asm in s_pureNet10AdapterAssemblies ) {
 			string[] refs = [ .. asm.GetReferencedAssemblies().Select( static a => a.Name! ) ];
-			foreach( string prefix in ForbiddenUiAndEditionAssemblyPrefixes )
-			{
-				string[] hits = refs.Where( r =>
-					prefix.EndsWith( '.' )
-						? r.StartsWith( prefix, StringComparison.OrdinalIgnoreCase )
-						: string.Equals( r, prefix, StringComparison.OrdinalIgnoreCase )
-							|| r.StartsWith( prefix + ".", StringComparison.OrdinalIgnoreCase ) ).ToArray();
+			foreach( string prefix in s_forbiddenUiAndEditionAssemblyPrefixes ) {
+				string[] hits = refs.Where( r => MatchesAssemblyPrefix( r, prefix ) ).ToArray();
 				Assert.True(
 					hits.Length == 0,
 					$"{asm.GetName().Name} has forbidden UI/edition reference(s): {string.Join( ", ", hits )}" );
@@ -123,12 +120,10 @@ public sealed class AdapterParityArchitectureTests
 			"System.Net.Http",
 		];
 
-		foreach( Assembly asm in new[] { CommonAssembly, ApiAssembly } )
-		{
+		foreach( Assembly asm in new[] { s_commonAssembly, s_apiAssembly } ) {
 			string[] refs = [ .. asm.GetReferencedAssemblies().Select( static a => a.Name! ) ];
-			foreach( string prefix in ForbiddenUiAndEditionAssemblyPrefixes.Concat( forbiddenApiTransportRefs ) )
-			{
-				string[] hits = refs.Where( r => r.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+			foreach( string prefix in s_forbiddenUiAndEditionAssemblyPrefixes.Concat( forbiddenApiTransportRefs ) ) {
+				string[] hits = refs.Where( r => MatchesAssemblyPrefix( r, prefix ) ).ToArray();
 				Assert.True(
 					hits.Length == 0,
 					$"{asm.GetName().Name} has forbidden reference(s): {string.Join( ", ", hits )}" );
@@ -154,22 +149,19 @@ public sealed class AdapterParityArchitectureTests
 			"HackPDM.Adapters.Common",
 			"HackPDM.Adapters.Api",
 			"HackPDM.Adapters.Mcp",
-			"HackPDM.Adapters.Rest",
-			"HackPDM.Adapters.Grpc",
-			"HackPDM.Adapters.GraphQl",
 			"HackPDM.Adapters.AutomationBridge",
 		];
 
 		foreach( string expected in expectedAdapters )
-		{
 			Assert.Contains( adapterDlls, p => Path.GetFileNameWithoutExtension( p ).Equals( expected, StringComparison.OrdinalIgnoreCase ) );
-		}
 
-		foreach( string dll in adapterDlls )
-		{
+		foreach( string deferred in s_deferredAdapterAssemblies )
+			Assert.DoesNotContain( adapterDlls, p => Path.GetFileNameWithoutExtension( p ).Equals( deferred, StringComparison.OrdinalIgnoreCase ) );
+
+		foreach( string dll in adapterDlls ) {
 			bool isAutomationBridge = Path.GetFileNameWithoutExtension( dll )
-				.Contains( "AutomationBridge", StringComparison.OrdinalIgnoreCase );
-			AssertAssemblyMetadataParity( dll, disallowUiFrameworks: !isAutomationBridge );
+				.Equals( "HackPDM.Adapters.AutomationBridge", StringComparison.OrdinalIgnoreCase );
+			AssertAssemblyMetadataParity( dll, isAutomationBridge );
 		}
 	}
 
@@ -182,6 +174,9 @@ public sealed class AdapterParityArchitectureTests
 			.Where( static d => d.Kind == OperationKind.Mutation )
 			.Select( static d => d.Name )
 			.ToHashSet( StringComparer.OrdinalIgnoreCase );
+
+		Assert.Contains( "pdm.execute_resume_download", coreMutations );
+		Assert.Contains( "pdm.clear_resumable_download", coreMutations );
 
 		IReadOnlySet<string> compositeMutations = composite.GetMutationNames();
 		Assert.Subset( coreMutations, compositeMutations.ToHashSet( StringComparer.OrdinalIgnoreCase ) );
@@ -213,53 +208,62 @@ public sealed class AdapterParityArchitectureTests
 			Assert.Contains( token, text, StringComparison.Ordinal );
 	}
 
-	private static void AssertAssemblyMetadataParity( string assemblyPath, bool disallowUiFrameworks )
+	private static bool MatchesAssemblyPrefix( string assemblyName, string prefix )
+	{
+		return prefix.EndsWith( '.' )
+			? assemblyName.StartsWith( prefix, StringComparison.OrdinalIgnoreCase )
+			: string.Equals( assemblyName, prefix, StringComparison.OrdinalIgnoreCase )
+				|| assemblyName.StartsWith( prefix + ".", StringComparison.OrdinalIgnoreCase );
+	}
+
+	private static void AssertAssemblyMetadataParity( string assemblyPath, bool isAutomationBridge )
 	{
 		using FileStream stream = File.OpenRead( assemblyPath );
 		using PEReader peReader = new( stream );
 		MetadataReader reader = peReader.GetMetadataReader();
 		string assemblyName = reader.GetString( reader.GetAssemblyDefinition().Name );
+		bool referencesFullGraph = false;
 
-		foreach( AssemblyReferenceHandle handle in reader.AssemblyReferences )
-		{
+		foreach( AssemblyReferenceHandle handle in reader.AssemblyReferences ) {
 			string refName = reader.GetString( reader.GetAssemblyReference( handle ).Name );
 			Assert.False(
 				string.Equals( refName, "System.Net.Http", StringComparison.OrdinalIgnoreCase ),
 				$"{assemblyName} must not reference System.Net.Http." );
 
-			if( disallowUiFrameworks )
-			{
-				bool isUiOrEdition = ForbiddenUiAndEditionAssemblyPrefixes.Any( prefix =>
-					prefix.EndsWith( '.' )
-						? refName.StartsWith( prefix, StringComparison.OrdinalIgnoreCase )
-						: string.Equals( refName, prefix, StringComparison.OrdinalIgnoreCase )
-							|| refName.StartsWith( prefix + ".", StringComparison.OrdinalIgnoreCase ) );
+			if( string.Equals( refName, "HackPDM.Full.Graph", StringComparison.OrdinalIgnoreCase ) )
+				referencesFullGraph = true;
+
+			bool isForbiddenEdition = s_forbiddenEditionAssembliesForAllAdapters.Any(
+				prefix => MatchesAssemblyPrefix( refName, prefix ) );
+			Assert.False( isForbiddenEdition, $"{assemblyName} references forbidden edition assembly '{refName}'." );
+
+			if( !isAutomationBridge ) {
+				bool isUiOrEdition = s_forbiddenUiAndEditionAssemblyPrefixes.Any(
+					prefix => MatchesAssemblyPrefix( refName, prefix ) );
 				Assert.False( isUiOrEdition, $"{assemblyName} references forbidden UI/edition assembly '{refName}'." );
 			}
 		}
 
-		foreach( TypeDefinitionHandle tdHandle in reader.TypeDefinitions )
-		{
+		if( isAutomationBridge )
+			Assert.True( referencesFullGraph, $"{assemblyName} must reference HackPDM.Full.Graph directly for graph parsing." );
+
+		foreach( TypeDefinitionHandle tdHandle in reader.TypeDefinitions ) {
 			TypeDefinition td = reader.GetTypeDefinition( tdHandle );
 			string typeName = GetFullName( reader, td.Namespace, td.Name );
-			foreach( InterfaceImplementationHandle iiHandle in td.GetInterfaceImplementations() )
-			{
+			foreach( InterfaceImplementationHandle iiHandle in td.GetInterfaceImplementations() ) {
 				string? ifaceName = ResolveEntityName( reader, reader.GetInterfaceImplementation( iiHandle ).Interface );
-				if( ifaceName is not null )
-				{
+				if( ifaceName is not null ) {
 					Assert.False(
-						ForbiddenCoreInterfaceNames.Contains( ifaceName, StringComparer.Ordinal ),
+						s_forbiddenCoreInterfaceNames.Contains( ifaceName, StringComparer.Ordinal ),
 						$"{assemblyName}: type '{typeName}' must not implement '{ifaceName}'." );
 				}
 			}
 		}
 
-		foreach( TypeReferenceHandle trHandle in reader.TypeReferences )
-		{
+		foreach( TypeReferenceHandle trHandle in reader.TypeReferences ) {
 			TypeReference tr = reader.GetTypeReference( trHandle );
 			string fullName = GetFullName( reader, tr.Namespace, tr.Name );
-			foreach( string token in ForbiddenDependencyTokens )
-			{
+			foreach( string token in s_forbiddenDependencyTokens ) {
 				Assert.False(
 					fullName.Contains( token, StringComparison.Ordinal ),
 					$"{assemblyName}: references forbidden type '{fullName}' (matched '{token}')." );
@@ -267,12 +271,14 @@ public sealed class AdapterParityArchitectureTests
 		}
 	}
 
-	private static string? ResolveEntityName( MetadataReader reader, EntityHandle handle ) => handle.Kind switch
+	private static string? ResolveEntityName( MetadataReader reader, EntityHandle handle )
 	{
-		HandleKind.TypeReference => ResolveTypeRef( reader, (TypeReferenceHandle)handle ),
-		HandleKind.TypeDefinition => ResolveTypeDef( reader, (TypeDefinitionHandle)handle ),
-		_ => null,
-	};
+		return handle.Kind switch {
+			HandleKind.TypeReference => ResolveTypeRef( reader, ( TypeReferenceHandle )handle ),
+			HandleKind.TypeDefinition => ResolveTypeDef( reader, ( TypeDefinitionHandle )handle ),
+			_ => null,
+		};
+	}
 
 	private static string ResolveTypeRef( MetadataReader reader, TypeReferenceHandle handle )
 	{
@@ -295,8 +301,7 @@ public sealed class AdapterParityArchitectureTests
 
 	private static string? TryLocateRepoRoot()
 	{
-		for( DirectoryInfo? dir = new( AppContext.BaseDirectory ); dir is not null; dir = dir.Parent )
-		{
+		for( DirectoryInfo? dir = new( AppContext.BaseDirectory ); dir is not null; dir = dir.Parent ) {
 			if( Directory.Exists( Path.Combine( dir.FullName, "Src", "Adapters" ) ) )
 				return dir.FullName;
 		}
@@ -304,5 +309,7 @@ public sealed class AdapterParityArchitectureTests
 	}
 
 	private static string? TryLocateAdaptersRoot()
-		=> TryLocateRepoRoot() is { } root ? Path.Combine( root, "Src", "Adapters" ) : null;
+	{
+		return TryLocateRepoRoot() is { } root ? Path.Combine( root, "Src", "Adapters" ) : null;
+	}
 }

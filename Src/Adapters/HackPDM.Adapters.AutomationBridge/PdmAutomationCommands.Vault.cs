@@ -9,18 +9,12 @@ using HackPDM.Core.Pdm;
 using HackPDM.Core.Primitives;
 using HackPDM.Core.Queries;
 using HackPDM.Core.Services;
+using HackPDM.Full.Graph;
 
 namespace HackPDM.Adapters.AutomationBridge;
 
 public static partial class PdmAutomationCommands
 {
-	public enum GraphDirectionArg
-	{
-		Children,
-		Parents,
-		Both,
-	}
-
 	private static readonly (int MinLen, int Offset, byte B0, byte B1, string Mime)[] ImageSignatures =
 	[
 		(4, 0, 0x89, 0x50, "image/png"),
@@ -38,8 +32,7 @@ public static partial class PdmAutomationCommands
 			"Whether the client is signed in to Odoo, as whom, against which server/database, the workstation node, the vault root, and recent status messages.",
 			static s => s.Integer(
 				"messages", "How many recent status messages to include", @default: 20, minimum: 0, maximum: 200 ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				int messages = a.Int( "messages", 20 );
 				PdmSessionSnapshot snap = services.Session.Current;
 				SessionStatusDto? status = ( await services.Reads.GetSessionStatusAsync( token ).ConfigureAwait( false ) )
@@ -49,13 +42,11 @@ public static partial class PdmAutomationCommands
 					is { IsSuccess: true, Value: { } l } ? l : null;
 
 				ISettingsProvider? settings = services.Settings;
-				return new
-				{
+				return new {
 					loggedIn = snap.IsAuthenticated,
 					account = services.LoginSession?.Account ?? snap.Username,
 					uid = snap.UserId,
-					server = new
-					{
+					server = new {
 						url = snap.OdooUrl,
 						address = settings?.Get<string>( nameof( OdooConnectionSettings.OdooAddress ) ),
 						port = settings?.Get<string>( nameof( OdooConnectionSettings.OdooPort ) ),
@@ -70,17 +61,18 @@ public static partial class PdmAutomationCommands
 					isPdmAdmin = status?.IsPdmAdmin ?? snap.IsPdmAdmin,
 					credentialStoreDegraded = status?.CredentialStoreDegraded ?? snap.CredentialStoreDegraded,
 					clientVersion = ClientUpdate.CurrentText,
-					lookups = new
-					{
+					lookups = new {
 						types = lookups?.FileTypes.Count ?? 0,
 						categories = lookups?.Categories.Count ?? 0,
 						properties = lookups?.Properties.Count ?? 0,
 						filters = lookups?.EntryFilters.Count ?? 0,
 					},
 					recentMessages = services.LoginSession?.LastErrors.TakeLast( messages )
-						.Select( static m => new
-						{
-							time = m.Timestamp, status = m.Status.ToString(), category = m.Category, message = m.Message,
+						.Select( static m => new {
+							time = m.Timestamp,
+							status = m.Status.ToString(),
+							category = m.Category,
+							message = m.Message,
 						} )
 						.ToList(),
 				};
@@ -89,8 +81,7 @@ public static partial class PdmAutomationCommands
 		session.Add( "lookups", "Server lookup tables",
 			"The lookup tables loaded at sign-in: file types, categories, properties, and entry name filters.",
 			static s => s.StringArray( "tables", "Subset of: types, categories, properties, filters (default all)" ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				LookupTablesDto dto = UnwrapPdm( await services.Reads.GetLookupTablesAsync(
 					new LookupTablesQuery( ForceReload: false ), token ).ConfigureAwait( false ) );
 				HashSet<string> want = new( a.StringList( "tables" ), StringComparer.OrdinalIgnoreCase );
@@ -116,8 +107,7 @@ public static partial class PdmAutomationCommands
 			static s => s.Path( "Start at this folder, relative to the vault root, '/'-separated" )
 				.Integer( "max_depth", "Levels of children to include", @default: 3, minimum: 0, maximum: 64 )
 				.Boolean( "include_deleted", "Include deleted folders", @default: false ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				DirectoryTreeNodeDto root = UnwrapPdm( await services.Reads.GetDirectoryTreeAsync(
 					new DirectoryTreeQuery( IncludeDeleted: a.Bool( "include_deleted", false ) ), ct: token ).ConfigureAwait( false ) );
 				string[] segments = a.PathSegments();
@@ -130,12 +120,10 @@ public static partial class PdmAutomationCommands
 			"Searches hp.directory by (partial) name or full path and returns ids and full paths.",
 			static s => s.String( "name", "Name or path fragment (case-insensitive)", required: true )
 				.Limit( 50, "Maximum results", 1000 ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				IReadOnlyList<DirectorySummaryDto> matches = UnwrapPdm( await services.Reads.FindDirectoriesAsync(
 					new FindDirectoriesQuery( PathPrefix: a.RequiredString( "name" ) ), token ).ConfigureAwait( false ) );
-				return matches.Take( a.Int( "limit", 50 ) ).Select( static d => new
-				{
+				return matches.Take( a.Int( "limit", 50 ) ).Select( static d => new {
 					id = d.Id,
 					name = d.Name,
 					complete_name = d.CompleteName,
@@ -152,8 +140,7 @@ public static partial class PdmAutomationCommands
 				.Boolean( "include_deleted", "Include logically deleted entries", @default: false )
 				.String( "name_filter", "Only names containing this (case-insensitive)" )
 				.Limit( 500, "Maximum rows", 50_000 ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				(int? dirId, string treePath) = await ResolveDirectoryAsync( a, services, token ).ConfigureAwait( false );
 				EntryListPageDto page = UnwrapPdm( await services.Reads.ListDirectoryEntriesAsync(
 					new ListEntriesQuery(
@@ -170,8 +157,7 @@ public static partial class PdmAutomationCommands
 					.Take( a.Int( "limit", 500 ) )
 					.Select( EntryDtoToJson )
 					.ToList();
-				return new
-				{
+				return new {
 					directoryId = dirId,
 					treePath,
 					page.RemoteCount,
@@ -192,8 +178,7 @@ public static partial class PdmAutomationCommands
 				new EntryDetailQuery( a.RequiredInt( "entry_id" ), a.Int( "latest_version_id" ) ), ct ).ConfigureAwait( false ) ) );
 
 		entries.Add( "parents", "Where used", "Versions that reference the entry's latest version (or all versions).",
-			s =>
-			{
+			s => {
 				entrySchema( s );
 				s.Boolean( "all_versions", "Query parents across all versions of the entry", @default: false );
 			},
@@ -209,8 +194,7 @@ public static partial class PdmAutomationCommands
 				new EntryDetailQuery( a.RequiredInt( "entry_id" ), a.Int( "latest_version_id" ) ), ct ).ConfigureAwait( false ) ) );
 
 		entries.Add<IReadOnlyList<VersionDetailDto>>( "versions", "Version info", "Detailed fields of the entry's versions.", entrySchema,
-			async ( a, _, ct ) =>
-			{
+			async ( a, _, ct ) => {
 				IReadOnlyList<VersionHistoryDto> hist = UnwrapPdm( await services.Reads.GetEntryHistoryAsync(
 					new EntryDetailQuery( a.RequiredInt( "entry_id" ), a.Int( "latest_version_id" ) ), ct ).ConfigureAwait( false ) );
 				int[] versionIds = [ .. hist.Select( static h => h.VersionId ).Where( static id => id > 0 ).Distinct() ];
@@ -224,15 +208,11 @@ public static partial class PdmAutomationCommands
 		entries.Add( "preview", "Preview image",
 			"The preview image stored for a version (or extracted from a local file), base64-encoded, or null when there is none.",
 			static s => s.VersionId().String( "local_path", "Instead: an absolute local file path" ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				byte[]? bytes;
-				if( a.NonEmpty( "local_path" ) is { } local )
-				{
+				if( a.NonEmpty( "local_path" ) is { } local ) {
 					bytes = await services.EntryDetails.GetLocalPreviewImageAsync( local, token ).ConfigureAwait( false );
-				}
-				else
-				{
+				} else {
 					PreviewImageDto? dto = UnwrapPdm( await services.Reads.GetPreviewImageAsync(
 						new PreviewImageQuery( VersionId: a.RequiredInt( "version_id" ) ), token ).ConfigureAwait( false ) );
 					bytes = dto?.ImageBytes;
@@ -244,28 +224,25 @@ public static partial class PdmAutomationCommands
 			"Replaces the preview image of a version with the given PNG/JPEG/BMP/GIF/WebP (base64 or a local file path).",
 			static s => s.VersionId( required: true )
 				.Strings( ("base64", "Image bytes, base64"), ("file", "Or: absolute path of an image file") ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				LockWorkflow( services, "Upload Preview Image" );
 				byte[] bytes = await ReadPreviewBytesAsync( a, token ).ConfigureAwait( false );
 				PreviewUploadOutcomeDto uploaded = UnwrapPdm( await services.Workflow()
 					.UploadPreviewImageAsync( new UploadPreviewImageCommand( a.RequiredInt( "version_id" ), ImageBytes: bytes ), token )
 					.ConfigureAwait( false ) );
-				return (object)new { uploaded = uploaded.Uploaded };
+				return ( object )new { uploaded = uploaded.Uploaded };
 			}, OdooWrite | AutomationHints.Destructive );
 
 		entries.Add( "directory_entry_ids", "Entry ids in a folder",
 			"All hp.entry ids in a directory, optionally including subfolders and deleted entries.",
 			static s => s.DirectoryId( required: true ).Booleans(
 				("recursive", "Include subfolders", false), ("include_deleted", "Include deleted entries", false) ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				token.ThrowIfCancellationRequested();
 				int dirId = a.RequiredInt( "directory_id" );
 				bool recursive = a.Bool( "recursive", false );
 				bool includeDeleted = a.Bool( "include_deleted", false );
-				if( !includeDeleted )
-				{
+				if( !includeDeleted ) {
 					return UnwrapPdm( await services.Reads.GetDirectoryEntryIdsAsync(
 						new DirectoryEntryIdsQuery( dirId, recursive ), token ).ConfigureAwait( false ) );
 				}
@@ -279,13 +256,11 @@ public static partial class PdmAutomationCommands
 		files.Add( "open", "Open a file",
 			"Opens a local file with the desktop's default application, or the latest remote version of an entry.",
 			static s => s.Path( "Absolute local file path" ).Integer( "entry_id", "Instead: hp.entry id to open the latest remote version of" ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				token.ThrowIfCancellationRequested();
 				int? entryId = a.Int( "entry_id" );
 				LockWorkflow( services, entryId is not null ? "Preview Latest Remote" : "Open File" );
-				if( entryId is int id )
-				{
+				if( entryId is int id ) {
 					await services.EntryFiles.OpenLatestRemoteAsync( id, token ).ConfigureAwait( false );
 					return new { opened = true };
 				}
@@ -300,8 +275,7 @@ public static partial class PdmAutomationCommands
 		files.Add( "open_folder", "Open a folder",
 			"Opens a local folder in the desktop's file manager.",
 			static s => s.Path( "Absolute local folder path", required: true ),
-			( a, _ ) =>
-			{
+			( a, _ ) => {
 				LockWorkflow( services, "Open Folder" );
 				string path = a.RequiredString( "path" );
 				bool opened = services.DesktopShell is { } shell
@@ -313,16 +287,14 @@ public static partial class PdmAutomationCommands
 		files.Add( "list_local", "List local folder",
 			"Files and subfolders physically present in a local folder (no server call).",
 			static s => s.Path( "Absolute local folder path (default: vault root)" ).Limit( 1000, "Maximum items", min: null ),
-			( a, _ ) =>
-			{
+			( a, _ ) => {
 				string path = a.NonEmpty( "path" ) ?? services.Session.Current.VaultRootPath;
 				DirectoryInfo dir = new( path );
 				if( !dir.Exists )
 					throw AutomationException.NotFound( $"'{path}' does not exist" );
 				return dir.EnumerateFileSystemInfos()
 					.Take( a.Int( "limit", 1000 ) )
-					.Select( static i => new
-					{
+					.Select( static i => new {
 						name = i.Name,
 						path = i.FullName,
 						isDirectory = i is DirectoryInfo,
@@ -355,8 +327,7 @@ public static partial class PdmAutomationCommands
 					static item => item.Integer( "property_id", "", required: true )
 						.Enum<Operators>( "operator", "" )
 						.String( "value", "", required: true ) ),
-			async ( a, _, token ) =>
-			{
+			async ( a, _, token ) => {
 				List<SearchPropertiesRow> propFilters = ParseSearchProperties( a, services );
 				bool checkedOutToMe = a.Bool( "checked_out_to_me", false );
 				bool deleted = a.Bool( "deleted", false );
@@ -367,8 +338,7 @@ public static partial class PdmAutomationCommands
 				string comparer = a.String( "comparer" ) ?? "ilike";
 				int maxResults = a.Int( "max_results", 200 );
 
-				if( !checkedOutToMe && !localOnly && propFilters.Count <= 1 && comparer == "ilike" )
-				{
+				if( !checkedOutToMe && !localOnly && propFilters.Count <= 1 && comparer == "ilike" ) {
 					SearchPropertiesRow? singleProp = propFilters.Count == 1 ? propFilters[ 0 ] : null;
 					SearchResultsDto results = UnwrapPdm( await services.Reads.SearchEntriesAsync(
 						new SearchEntriesQuery(
@@ -381,12 +351,11 @@ public static partial class PdmAutomationCommands
 							PresentLocally: presentLocally,
 							AllVersions: allVersions ),
 						token ).ConfigureAwait( false ) );
-					return (object)results.Items.Select( static item => new
-					{
-						id = (int?)item.EntryId,
+					return ( object )results.Items.Select( static item => new {
+						id = ( int? )item.EntryId,
 						name = item.Name,
 						directory = item.DirectoryCompleteName,
-						treeSegments = (IReadOnlyList<string>)PwaPaths.SegmentsBelowRoot( item.DirectoryCompleteName ),
+						treeSegments = ( IReadOnlyList<string> )PwaPaths.SegmentsBelowRoot( item.DirectoryCompleteName ),
 					} ).ToList();
 				}
 
@@ -396,23 +365,20 @@ public static partial class PdmAutomationCommands
 				Result<List<SearchRow>> rows = await services.Search.SearchWithStatusAsync( query, token ).ConfigureAwait( false );
 				if( !rows.Ok )
 					throw AutomationException.ServerError( rows.Error );
-				return (object)rows.Value!.Select( row => new
-				{
+				return ( object )rows.Value!.Select( row => new {
 					id = row.Id,
 					name = row.Name,
 					directory = row.Directory,
-					treeSegments = (IReadOnlyList<string>)services.Search.TreeSegmentsBelowRoot( row ),
+					treeSegments = ( IReadOnlyList<string> )services.Search.TreeSegmentsBelowRoot( row ),
 				} ).ToList();
 			} );
 
 		search.Add( "properties", "Searchable properties",
 			"The properties that search.entries can filter on.",
-			async ( _, _, token ) =>
-			{
+			async ( _, _, token ) => {
 				IReadOnlyList<SearchablePropertyDto> props = UnwrapPdm(
 					await services.Reads.GetSearchablePropertiesAsync( token ).ConfigureAwait( false ) );
-				return props.Select( static p => new
-				{
+				return props.Select( static p => new {
 					id = p.Id,
 					name = p.Name,
 					isTextOrDate = !string.Equals( p.PropType, "number", StringComparison.OrdinalIgnoreCase )
@@ -422,19 +388,13 @@ public static partial class PdmAutomationCommands
 			Read | AutomationHints.RequiresLogin );
 
 		r.Group( "graph", OdooRead ).Add( "load", "Dependency graph",
-			"Loads the dependency graph around the given entries via the read-only gateway.",
+			$"Loads the dependency graph around the given entries via the read-only gateway (server limits: max depth {DependencyGraphLoader.ServerMaxDepth}, max {DependencyGraphLoader.ServerMaxNodes} nodes).",
 			static s => s.EntryIds( "Root hp.entry ids", required: true )
-				.Enum<GraphDirectionArg>( "direction", "Children, Parents or Both", @default: "Children" ),
-			async ( a, _, token ) =>
-			{
+				.Enum<GraphDirection>( "direction", "Children, Parents or Both", @default: "Children" ),
+			async ( a, _, token ) => {
 				IReadOnlyList<int> entryIds = a.IntList( "entry_ids", required: true );
-				GraphDirectionArg dir = a.Enum<GraphDirectionArg>( "direction" ) ?? GraphDirectionArg.Children;
-				string dirArg = dir switch
-				{
-					GraphDirectionArg.Children => "children",
-					GraphDirectionArg.Parents => "parents",
-					_ => "both",
-				};
+				GraphDirection dir = a.Enum<GraphDirection>( "direction" ) ?? GraphDirection.Children;
+				string dirArg = DependencyGraphLoader.ToOdooDirection( dir );
 
 				JsonElement reply = UnwrapPdm( await services.Reads.ReadOnlyGateway.ExecuteReadOnlyAsync(
 					"hp.entry",
@@ -443,7 +403,7 @@ public static partial class PdmAutomationCommands
 					timeoutMs: 90_000,
 					ct: token ).ConfigureAwait( false ) );
 
-				return ParseDependencyGraphJson( reply, entryIds );
+				return DependencyGraphLoader.Parse( reply );
 			} );
 	}
 
@@ -452,8 +412,7 @@ public static partial class PdmAutomationCommands
 		r.Group( "paths", Read ).Add( "convert", "Convert paths",
 			"Converts between a server path and the absolute local path in the vault.",
 			static s => s.Strings( ("server_path", "Server-side path"), ("local_path", "Absolute local path") ),
-			static ( a, _ ) =>
-			{
+			static ( a, _ ) => {
 				if( a.NonEmpty( "server_path" ) is { } server )
 					return new { serverPath = server, localPath = PwaPaths.ToAbsolute( server ), relative = PwaPaths.ToRelative( server ) };
 				string local = a.RequiredString( "local_path" );
@@ -462,17 +421,14 @@ public static partial class PdmAutomationCommands
 
 		r.Group( "config", Read ).Add( "get", "Client configuration",
 			"Current client configuration: vault path, Odoo connection (no password), and HackPDM defaults.",
-			( _, _ ) =>
-			{
+			( _, _ ) => {
 				PdmSessionSnapshot snap = services.Session.Current;
 				ISettingsProvider? settings = services.Settings;
-				return new
-				{
+				return new {
 					vault = snap.VaultRootPath,
 					temporaryPath = snap.TempRootPath,
 					hack = HackDefaults.Instance,
-					odoo = new
-					{
+					odoo = new {
 						OdooAddress = settings?.Get<string>( nameof( OdooConnectionSettings.OdooAddress ) ),
 						OdooPort = settings?.Get<string>( nameof( OdooConnectionSettings.OdooPort ) ),
 						OdooUrl = snap.OdooUrl,
@@ -481,8 +437,7 @@ public static partial class PdmAutomationCommands
 						OdooUser = snap.Username,
 						OdooCredentialTarget = settings?.Get<string>( nameof( OdooConnectionSettings.OdooCredentialTarget ) ),
 					},
-					appDataPaths = new
-					{
+					appDataPaths = new {
 						config = HackPDM.Core.Configuration.AppDataPaths.Config,
 						data = HackPDM.Core.Configuration.AppDataPaths.Data,
 					},
@@ -490,15 +445,13 @@ public static partial class PdmAutomationCommands
 				};
 			} );
 
-		if( services.Settings is { } settings )
-		{
+		if( services.Settings is { } settings ) {
 			CommandGroup cfg = r.Group( "settings", Read );
 
 			cfg.Add( "get", "Read a setting",
 				"Reads one key from the app settings store (settings.json).",
 				static s => s.String( "key", "Setting key", required: true ),
-				( a, _ ) =>
-				{
+				( a, _ ) => {
 					string key = a.RequiredString( "key" );
 					return new { key, exists = settings.Contains( key ), value = settings.Get<JsonElement?>( key ) };
 				} );
@@ -507,8 +460,7 @@ public static partial class PdmAutomationCommands
 				"Writes one key to the app settings store.",
 				static s => s.String( "key", "Setting key", required: true )
 					.Any( "value", "New value (any JSON)", required: true ),
-				( a, _ ) =>
-				{
+				( a, _ ) => {
 					string key = a.RequiredString( "key" );
 					JsonElement value = a.Required( "value" );
 					using IDisposable lease = services.Workflow().OperationLock.AcquireOrThrow( "Save Settings" );
@@ -521,103 +473,32 @@ public static partial class PdmAutomationCommands
 			"The last lines of today's client log file.",
 			static s => s.Integer( "lines", "Number of lines", @default: 200, minimum: 1, maximum: 5000 )
 				.String( "contains", "Only lines containing this (case-insensitive)" ),
-			static async ( a, _, token ) =>
-			{
+			static async ( a, _, token ) => {
 				await HackLogger.FlushAsync( token ).ConfigureAwait( false );
 				DirectoryInfo dir = new( HackLogger.LogDirectory );
 				FileInfo? latest = dir.Exists
 					? dir.GetFiles( "hackpdm-*.log" ).OrderByDescending( static f => f.LastWriteTimeUtc ).FirstOrDefault()
 					: null;
 				if( latest is null )
-					return new { file = (string?)null, lines = Array.Empty<string>() };
+					return new { file = ( string? )null, lines = Array.Empty<string>() };
 				string[] lines = await ReadTailLinesAsync(
 					latest.FullName, Math.Clamp( a.Int( "lines", 200 ), 1, 5000 ), a.String( "contains" ), token )
 					.ConfigureAwait( false );
-				return new { file = (string?)latest.FullName, lines };
+				return new { file = ( string? )latest.FullName, lines };
 			} );
 	}
 
-	private static object ParseDependencyGraphJson( JsonElement reply, IReadOnlyList<int> requestedEntryIds )
-	{
-		if( reply.ValueKind != JsonValueKind.Object )
-			return new { Roots = requestedEntryIds, Nodes = Array.Empty<object>(), Edges = Array.Empty<object>(), Truncated = false };
-
-		int[] roots = reply.TryGetProperty( "roots", out JsonElement rootsEl ) && rootsEl.ValueKind == JsonValueKind.Array
-			? [ .. rootsEl.EnumerateArray().Where( static x => x.TryGetInt32( out _ ) ).Select( static x => x.GetInt32() ) ]
-			: [ .. requestedEntryIds ];
-
-		List<object> nodes = [];
-		if( reply.TryGetProperty( "nodes", out JsonElement nodesEl ) && nodesEl.ValueKind == JsonValueKind.Array )
-		{
-			foreach( JsonElement n in nodesEl.EnumerateArray() )
-			{
-				if( n.ValueKind != JsonValueKind.Object || !TryGetInt( n, "id", out int id ) )
-					continue;
-				nodes.Add( new
-				{
-					Id = id,
-					Name = GetString( n, "name" ) ?? "",
-					Ext = ( GetString( n, "ext" ) ?? "" ).ToLowerInvariant(),
-					Size = GetLong( n, "size" ),
-					Category = GetString( n, "category" ) ?? "",
-					VersionId = TryGetInt( n, "version_id", out int vid ) ? vid : 0,
-					Deleted = GetBool( n, "deleted" ),
-					CheckedOut = GetBool( n, "checked_out" ),
-					Path = GetString( n, "path" ) ?? "",
-					CheckoutUser = GetString( n, "checkout_user" ) ?? "",
-					TypeName = GetString( n, "type" ) ?? "",
-					Modified = GetString( n, "modified" ) ?? "",
-					Versions = TryGetInt( n, "versions", out int vers ) ? vers : 0,
-				} );
-			}
-		}
-
-		List<object> edges = [];
-		if( reply.TryGetProperty( "edges", out JsonElement edgesEl ) && edgesEl.ValueKind == JsonValueKind.Array )
-		{
-			foreach( JsonElement e in edgesEl.EnumerateArray() )
-			{
-				if( e.ValueKind != JsonValueKind.Object )
-					continue;
-				if( TryGetInt( e, "parent", out int parent ) && TryGetInt( e, "child", out int child ) )
-					edges.Add( new { Parent = parent, Child = child } );
-			}
-		}
-
-		bool truncated = GetBool( reply, "truncated" );
-		return new { Roots = roots, Nodes = nodes, Edges = edges, Truncated = truncated };
-	}
-
-	private static bool TryGetInt( JsonElement el, string name, out int value )
-	{
-		value = 0;
-		return el.TryGetProperty( name, out JsonElement p ) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32( out value );
-	}
-
-	private static long GetLong( JsonElement el, string name )
-		=> el.TryGetProperty( name, out JsonElement p ) && p.ValueKind == JsonValueKind.Number && p.TryGetInt64( out long v ) ? v : 0L;
-
-	private static string? GetString( JsonElement el, string name )
-		=> el.TryGetProperty( name, out JsonElement p ) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-
-	private static bool GetBool( JsonElement el, string name )
-		=> el.TryGetProperty( name, out JsonElement p ) && p.ValueKind == JsonValueKind.True;
-
 	private static async Task<byte[]> ReadPreviewBytesAsync( AutomationArgs a, CancellationToken token )
 	{
-		if( a.NonEmpty( "file" ) is { } file )
-		{
+		if( a.NonEmpty( "file" ) is { } file ) {
 			if( !File.Exists( file ) )
 				throw AutomationException.NotFound( $"'{file}' does not exist" );
 			return await File.ReadAllBytesAsync( file, token ).ConfigureAwait( false );
 		}
 		string b64 = a.RequiredString( "base64" );
-		try
-		{
+		try {
 			return Convert.FromBase64String( b64 );
-		}
-		catch( FormatException )
-		{
+		} catch( FormatException ) {
 			throw AutomationArgs.Invalid( "base64", "valid base64-encoded image bytes" );
 		}
 	}
@@ -627,8 +508,7 @@ public static partial class PdmAutomationCommands
 		await using FileStream fs = new( path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete );
 		using StreamReader reader = new( fs );
 		Queue<string> tail = new( keep );
-		while( await reader.ReadLineAsync( token ).ConfigureAwait( false ) is { } line )
-		{
+		while( await reader.ReadLineAsync( token ).ConfigureAwait( false ) is { } line ) {
 			if( contains is not null && !line.Contains( contains, StringComparison.OrdinalIgnoreCase ) )
 				continue;
 			if( tail.Count == keep )
@@ -641,8 +521,7 @@ public static partial class PdmAutomationCommands
 	private static DirectoryTreeNodeDto? FindTreeNodeBySegments( DirectoryTreeNodeDto root, string[] segments )
 	{
 		DirectoryTreeNodeDto? current = root;
-		foreach( string seg in segments )
-		{
+		foreach( string seg in segments ) {
 			current = current.Children.FirstOrDefault(
 				c => string.Equals( c.Name, seg, StringComparison.OrdinalIgnoreCase ) );
 			if( current is null )
@@ -654,12 +533,11 @@ public static partial class PdmAutomationCommands
 	private static async Task<(int? DirectoryId, string TreePath)> ResolveDirectoryAsync(
 		AutomationArgs a, PdmAutomationServices services, CancellationToken token )
 	{
-		if( a.Int( "directory_id" ) is int id )
-		{
+		if( a.Int( "directory_id" ) is int id ) {
 			IReadOnlyList<DirectorySummaryDto> dirs = UnwrapPdm( await services.Reads.FindDirectoriesAsync(
 				new FindDirectoriesQuery( Ids: [ id ] ), token ).ConfigureAwait( false ) );
 			string? path = dirs.FirstOrDefault()?.CompleteName;
-			return ( id, path ?? "root" );
+			return (id, path ?? "root");
 		}
 		DirectoryTreeNodeDto root = UnwrapPdm( await services.Reads.GetDirectoryTreeAsync(
 			new DirectoryTreeQuery(), ct: token ).ConfigureAwait( false ) );
@@ -667,7 +545,7 @@ public static partial class PdmAutomationCommands
 		DirectoryTreeNodeDto node = segments.Length == 0 ? root : FindTreeNodeBySegments( root, segments )
 			?? throw AutomationException.NotFound( $"folder '{a.String( "path" )}' not found" );
 		string treePath = segments.Length == 0 ? root.Name : root.Name + "\\" + string.Join( '\\', segments );
-		return ( node.Id == 0 ? null : node.Id, treePath );
+		return (node.Id == 0 ? null : node.Id, treePath);
 	}
 
 	private static JsonObject TreeDtoToJson( DirectoryTreeNodeDto node, string path, int depth )
@@ -682,9 +560,8 @@ public static partial class PdmAutomationCommands
 			[ "isDeleted" ] = node.IsDeleted,
 			[ "childCount" ] = node.Children.Count,
 		};
-		if( depth > 0 && node.Children.Count > 0 )
-		{
-			json[ "children" ] = AutomationValueSerializer.ToJsonArray( node.Children.Select( c => (JsonNode)TreeDtoToJson(
+		if( depth > 0 && node.Children.Count > 0 ) {
+			json[ "children" ] = AutomationValueSerializer.ToJsonArray( node.Children.Select( c => ( JsonNode )TreeDtoToJson(
 				c, path.Length == 0 ? c.Name : path + "/" + c.Name, depth - 1 ) ) );
 		}
 		return json;
@@ -703,30 +580,26 @@ public static partial class PdmAutomationCommands
 
 		Dictionary<int, SearchPropertiesRow> known = services.Search.GetSearchableProperties().ToDictionary( static p => p.ID );
 		List<SearchPropertiesRow> props = [];
-		foreach( JsonElement p in arr.EnumerateArray() )
-		{
+		foreach( JsonElement p in arr.EnumerateArray() ) {
 			if( p.ValueKind != JsonValueKind.Object )
 				throw AutomationArgs.Invalid( "properties", "an array of objects with property_id and value" );
 			if( !p.TryGetProperty( "property_id", out JsonElement idEl ) || idEl.ValueKind != JsonValueKind.Number || !idEl.TryGetInt32( out int id ) )
 				throw AutomationArgs.Invalid( "properties", "objects with an integer 'property_id'" );
 			AutomationArgs item = new( p );
 			Operators op = Operators.ILike;
-			if( item.TryGet( "operator", out JsonElement o ) )
-			{
+			if( item.TryGet( "operator", out JsonElement o ) ) {
 				string? rawOp = o.ValueKind == JsonValueKind.String ? o.GetString() : null;
 				if( string.IsNullOrWhiteSpace( rawOp )
 					|| !Enum.TryParse( rawOp, true, out op )
 					|| !Enum.IsDefined( op )
-					|| !string.Equals( Enum.GetName( op ), rawOp.Trim(), StringComparison.OrdinalIgnoreCase ) )
-				{
+					|| !string.Equals( Enum.GetName( op ), rawOp.Trim(), StringComparison.OrdinalIgnoreCase ) ) {
 					throw AutomationArgs.Invalid(
 						"properties",
 						$"valid operator ({string.Join( ", ", Enum.GetNames<Operators>() )})" );
 				}
 			}
 			SearchPropertiesRow? meta = known.GetValueOrDefault( id );
-			props.Add( new SearchPropertiesRow
-			{
+			props.Add( new SearchPropertiesRow {
 				ID = id,
 				Name = meta?.Name,
 				Comparer = op,

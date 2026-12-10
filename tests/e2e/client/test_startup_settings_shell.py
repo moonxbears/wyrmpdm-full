@@ -112,14 +112,31 @@ class TestStartupSettingsF5(ClientE2ETestCase):
 
     @tier(2)
     @feature("F5")
-    def test_legacy_appconfig_migration_on_first_run(self) -> None:
-        legacy_json = json.dumps({"Theme": {"Palette": "NavyBlue", "Form": "Fancy", "ShowTreeBranchLines": False}})
-        isolated = self._seeded_isolated_home("f5_legacy_home", "AppConfig.json", legacy_json)
+    def test_seeded_settings_json_loads_and_persists_on_startup(self) -> None:
+        seeded_json = json.dumps(
+            {"UiConfig": {"Theme": {"Palette": "NavyBlue", "Form": "Fancy", "ShowTreeBranchLines": False}}}
+        )
+        isolated = self._seeded_isolated_home("f5_seeded_settings_home", "settings.json", seeded_json)
         with self.spawn_client(isolated_home=isolated) as (proc, bridge):
             self.nav_wait_vm("Settings", "ThemeEditorViewModel", bridge=bridge)
             self.assertIs(bridge.vm_get("ThemeEditorViewModel", "ShowTreeBranchLines"), False)
-            self.assertTrue((proc.config_dir / "settings.json").is_file())
-            self.assertIn("UiConfig", self.read_settings(proc))
+            palettes = bridge.vm_get("ThemeEditorViewModel", "PaletteTitles")["items"]
+            forms = bridge.vm_get("ThemeEditorViewModel", "FormTitles")["items"]
+            self.assertIn("navy", palettes[bridge.vm_get("ThemeEditorViewModel", "SelectedPaletteIndex")].lower())
+            self.assertIn("fancy", forms[bridge.vm_get("ThemeEditorViewModel", "SelectedFormIndex")].lower())
+
+            bridge.vm_set("ThemeEditorViewModel", "ShowTreeBranchLines", True)
+            bridge.vm_invoke("ThemeEditorViewModel", "Save", wait=True)
+            theme = self.wait_settings(
+                lambda raw: (
+                    t if (t := (raw.get("UiConfig") or {}).get("Theme") or {}).get("ShowTreeBranchLines") is True
+                    else None
+                ),
+                proc=proc,
+                desc="ShowTreeBranchLines=True persisted to settings.json",
+            )
+            self.assertEqual(theme.get("Palette"), "NavyBlue")
+            self.assertEqual(theme.get("Form"), "Fancy")
 
     @tier(2)
     @feature("F5")

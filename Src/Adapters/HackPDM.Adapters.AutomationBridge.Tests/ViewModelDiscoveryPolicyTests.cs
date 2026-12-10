@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Reflection;
 
-using HackPDM.Full.Presentation.Automation;
-
 namespace HackPDM.Adapters.AutomationBridge.Tests;
 
 public sealed class ViewModelDiscoveryPolicyTests

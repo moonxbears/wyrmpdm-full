@@ -28,8 +28,7 @@ public class Order2AutomationBridgeTests
 		using TempDir logDir = new( "opt-logs" );
 		using TempDir discoveryDir = new( "opt-disc" );
 		HackLogger.Configure( logDirectory: logDir.Path, minimumLevel: HackLogLevel.Warning );
-		try
-		{
+		try {
 			using IDisposable _1 = TestKit.WithEnvVar( AutomationOptions.EnabledVariable, "not-a-bool" );
 			using IDisposable _2 = TestKit.WithEnvVar( AutomationOptions.PipeVariable, "bad/pipe\\name" );
 			using IDisposable _3 = TestKit.WithEnvVar( AutomationOptions.TokenVariable, "short" );
@@ -61,9 +60,7 @@ public class Order2AutomationBridgeTests
 			Assert.Contains( "Ignoring unrecognized boolean value", combinedLogs );
 			Assert.Contains( "Ignoring invalid pipe name", combinedLogs );
 			Assert.Contains( "shorter than 16 characters", combinedLogs );
-		}
-		finally
-		{
+		} finally {
 			HackLogger.ResetToDefaults();
 		}
 
@@ -99,8 +96,7 @@ public class Order2AutomationBridgeTests
 
 		HackLogger.Configure( logDirectory: logDir.Path, minimumLevel: HackLogLevel.Warning );
 		int beforeCount = Volatile.Read( ref Order2PluginStub.InitializeCount );
-		try
-		{
+		try {
 			AutomationRegistry registry = new();
 			AutomationPluginContext context = new()
 			{
@@ -124,9 +120,7 @@ public class Order2AutomationBridgeTests
 			string combinedLogs = string.Concat( Directory.EnumerateFiles( logDir.Path, "*.log" ).Select( File.ReadAllText ) );
 			Assert.Contains( "does not exist", combinedLogs );
 			Assert.Contains( "Skipping automation plugin assembly", combinedLogs );
-		}
-		finally
-		{
+		} finally {
 			HackLogger.ResetToDefaults();
 		}
 	}
@@ -138,68 +132,67 @@ public class Order2AutomationBridgeTests
 		Type uiInspectorType = bridgeAsm.GetType( "HackPDM.Adapters.AutomationBridge.UiInspector", throwOnError: true )!;
 		Type uiQueryType = bridgeAsm.GetType( "HackPDM.Adapters.AutomationBridge.UiQuery", throwOnError: true )!;
 
-		Assert.Equal( 128, (int)uiInspectorType.GetField( "MaxAllowedDepth", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
-		Assert.Equal( 20_000, (int)uiInspectorType.GetField( "MaxAllowedNodes", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
-		Assert.Equal( 4096, (int)uiInspectorType.GetField( "PruneThreshold", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
-		Assert.Equal( 20_000, (int)uiInspectorType.GetField( "MaxTrackedElements", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
+		Assert.Equal( 128, ( int )uiInspectorType.GetField( "MaxAllowedDepth", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
+		Assert.Equal( 20_000, ( int )uiInspectorType.GetField( "MaxAllowedNodes", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
+		Assert.Equal( 4096, ( int )uiInspectorType.GetField( "PruneThreshold", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
+		Assert.Equal( 20_000, ( int )uiInspectorType.GetField( "MaxTrackedElements", BindingFlags.NonPublic | BindingFlags.Static )!.GetRawConstantValue()! );
 
 		MethodInfo clampMethod = uiInspectorType.GetMethod( "Clamp", BindingFlags.NonPublic | BindingFlags.Static )!;
 		object tooLow = Activator.CreateInstance( uiQueryType, null, null, true, false, true, -3, 0, null, null, null, null )!;
 		object clampedLow = clampMethod.Invoke( null, [ tooLow ] )!;
-		Assert.Equal( 0, (int)uiQueryType.GetProperty( "MaxDepth" )!.GetValue( clampedLow )! );
-		Assert.Equal( 1, (int)uiQueryType.GetProperty( "MaxNodes" )!.GetValue( clampedLow )! );
+		Assert.Equal( 0, ( int )uiQueryType.GetProperty( "MaxDepth" )!.GetValue( clampedLow )! );
+		Assert.Equal( 1, ( int )uiQueryType.GetProperty( "MaxNodes" )!.GetValue( clampedLow )! );
 
 		object tooHigh = Activator.CreateInstance( uiQueryType, null, null, true, false, true, 500, 999_999, null, null, null, null )!;
 		object clampedHigh = clampMethod.Invoke( null, [ tooHigh ] )!;
-		Assert.Equal( 128, (int)uiQueryType.GetProperty( "MaxDepth" )!.GetValue( clampedHigh )! );
-		Assert.Equal( 20_000, (int)uiQueryType.GetProperty( "MaxNodes" )!.GetValue( clampedHigh )! );
+		Assert.Equal( 128, ( int )uiQueryType.GetProperty( "MaxDepth" )!.GetValue( clampedHigh )! );
+		Assert.Equal( 20_000, ( int )uiQueryType.GetProperty( "MaxNodes" )!.GetValue( clampedHigh )! );
 
-		if( typeof( DependencyObject ).IsInterface )
-		{
-			// Verify Walk clamps excessive depth (999 -> 128) cleanly on a deep synthetic tree
-			MethodInfo walkMethod = uiInspectorType.GetMethod( "Walk", BindingFlags.NonPublic | BindingFlags.Static )!;
-			List<DependencyObject> chain = Enumerable.Range( 0, 150 ).Select( _ => CreateFakeDepObj() ).ToList();
-			Dictionary<DependencyObject, int> indexByNode = new();
-			for( int i = 0; i < chain.Count; i++ )
-				indexByNode[ chain[ i ] ] = i;
+		Assert.True(
+			typeof( DependencyObject ).IsInterface,
+			"Expected Uno net10.0-desktop DependencyObject to be an interface so synthetic walk and pruning assertions run." );
 
-			int maxVisitedIndex = -1;
-			Predicate<DependencyObject> visit = node =>
-			{
-				if( indexByNode.TryGetValue( node, out int idx ) && idx > maxVisitedIndex )
-					maxVisitedIndex = idx;
-				return true;
-			};
-			Func<DependencyObject, IEnumerable<DependencyObject>> childrenOf = node =>
-				indexByNode.TryGetValue( node, out int idx ) && idx + 1 < chain.Count ? [ chain[ idx + 1 ] ] : [];
+		// Verify Walk clamps excessive depth (999 -> 128) cleanly on a deep synthetic tree
+		MethodInfo walkMethod = uiInspectorType.GetMethod( "Walk", BindingFlags.NonPublic | BindingFlags.Static )!;
+		List<DependencyObject> chain = Enumerable.Range( 0, 150 ).Select( _ => CreateFakeDepObj() ).ToList();
+		Dictionary<DependencyObject, int> indexByNode = new();
+		for( int i = 0; i < chain.Count; i++ )
+			indexByNode[ chain[ i ] ] = i;
 
-			_ = ( (IEnumerable<FrameworkElement>)walkMethod.Invoke( null, [ chain[ 0 ], visit, childrenOf, 999 ] )! ).ToList();
-			Assert.Equal( 128, maxVisitedIndex );
+		int maxVisitedIndex = -1;
+		Predicate<DependencyObject> visit = node => {
+			if( indexByNode.TryGetValue( node, out int idx ) && idx > maxVisitedIndex )
+				maxVisitedIndex = idx;
+			return true;
+		};
+		Func<DependencyObject, IEnumerable<DependencyObject>> childrenOf = node =>
+			indexByNode.TryGetValue( node, out int idx ) && idx + 1 < chain.Count ? [ chain[ idx + 1 ] ] : [];
 
-			// Verify bounded ID tracking prunes dead WeakReferences at PruneThreshold (4096)
-			MethodInfo idOfMethod = uiInspectorType.GetMethod( "IdOf", BindingFlags.Public | BindingFlags.Static )!;
-			FieldInfo byIdField = uiInspectorType.GetField( "ById", BindingFlags.NonPublic | BindingFlags.Static )!;
-			var byId = (System.Collections.IDictionary)byIdField.GetValue( null )!;
+		_ = ( ( IEnumerable<FrameworkElement> )walkMethod.Invoke( null, [ chain[ 0 ], visit, childrenOf, 999 ] )! ).ToList();
+		Assert.Equal( 128, maxVisitedIndex );
 
-			RegisterEphemeralElements( idOfMethod, 4200 );
-			GC.Collect();
-			GC.WaitForPendingFinalizers();
-			GC.Collect();
+		// Verify bounded ID tracking prunes dead WeakReferences at PruneThreshold (4096)
+		MethodInfo idOfMethod = uiInspectorType.GetMethod( "IdOf", BindingFlags.Public | BindingFlags.Static )!;
+		FieldInfo byIdField = uiInspectorType.GetField( "ById", BindingFlags.NonPublic | BindingFlags.Static )!;
+		System.Collections.IDictionary byId = ( System.Collections.IDictionary )byIdField.GetValue( null )!;
 
-			DependencyObject survivor = CreateFakeDepObj();
-			string survivorId = (string)idOfMethod.Invoke( null, [ survivor ] )!;
-			Assert.StartsWith( "e", survivorId );
-			Assert.Same( survivorId, (string)idOfMethod.Invoke( null, [ survivor ] )! );
-			Assert.True( byId.Count < 4096, $"Expected pruned ById map, observed {byId.Count}" );
-			GC.KeepAlive( survivor );
-		}
+		RegisterEphemeralElements( idOfMethod, 4200 );
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		DependencyObject survivor = CreateFakeDepObj();
+		string survivorId = ( string )idOfMethod.Invoke( null, [ survivor ] )!;
+		Assert.StartsWith( "e", survivorId );
+		Assert.Same( survivorId, ( string )idOfMethod.Invoke( null, [ survivor ] )! );
+		Assert.True( byId.Count < 4096, $"Expected pruned ById map, observed {byId.Count}" );
+		GC.KeepAlive( survivor );
 	}
 
 	[MethodImpl( MethodImplOptions.NoInlining )]
 	private static void RegisterEphemeralElements( MethodInfo idOfMethod, int count )
 	{
-		for( int i = 0; i < count; i++ )
-		{
+		for( int i = 0; i < count; i++ ) {
 			DependencyObject ephemeral = CreateFakeDepObj();
 			idOfMethod.Invoke( null, [ ephemeral ] );
 		}
@@ -381,22 +374,21 @@ public class Order2AutomationBridgeTests
 
 		protected override object? Invoke( MethodInfo? targetMethod, object?[]? args )
 		{
-			switch( targetMethod!.Name )
-			{
+			switch( targetMethod!.Name ) {
 				case nameof( IPdmReadClient.GetSessionStatusAsync ):
-					return Task.FromResult( PdmResult<SessionStatusDto>.Success( OnGetSessionStatus() ) );
+				return Task.FromResult( PdmResult<SessionStatusDto>.Success( OnGetSessionStatus() ) );
 				case nameof( IPdmReadClient.GetDirectoryTreeAsync ):
-					return Task.FromResult( PdmResult<DirectoryTreeNodeDto>.Success( OnGetDirectoryTree( (DirectoryTreeQuery)args![ 0 ]! ) ) );
+				return Task.FromResult( PdmResult<DirectoryTreeNodeDto>.Success( OnGetDirectoryTree( ( DirectoryTreeQuery )args![ 0 ]! ) ) );
 				case nameof( IPdmReadClient.FindDirectoriesAsync ):
-					return Task.FromResult( PdmResult<IReadOnlyList<DirectorySummaryDto>>.Success( [ new DirectorySummaryDto( 1, "root", "root", null, [ "root" ] ) ] ) );
+				return Task.FromResult( PdmResult<IReadOnlyList<DirectorySummaryDto>>.Success( [ new DirectorySummaryDto( 1, "root", "root", null, [ "root" ] ) ] ) );
 				case nameof( IPdmReadClient.ListDirectoryEntriesAsync ):
-					return Task.FromResult( PdmResult<EntryListPageDto>.Success( OnListDirectoryEntries( (ListEntriesQuery)args![ 0 ]! ) ) );
+				return Task.FromResult( PdmResult<EntryListPageDto>.Success( OnListDirectoryEntries( ( ListEntriesQuery )args![ 0 ]! ) ) );
 				case nameof( IPdmReadClient.GetEntryParentsAsync ):
-					OnGetEntryParents( (EntryDetailQuery)args![ 0 ]! );
-					break;
+				OnGetEntryParents( ( EntryDetailQuery )args![ 0 ]! );
+				break;
 				case nameof( IPdmReadClient.SearchEntriesAsync ):
-					OnSearchEntries( (SearchEntriesQuery)args![ 0 ]! );
-					break;
+				OnSearchEntries( ( SearchEntriesQuery )args![ 0 ]! );
+				break;
 			}
 			return targetMethod.Invoke( Inner, args );
 		}
@@ -412,20 +404,19 @@ public class Order2AutomationBridgeTests
 
 		protected override object? Invoke( MethodInfo? targetMethod, object?[]? args )
 		{
-			switch( targetMethod!.Name )
-			{
+			switch( targetMethod!.Name ) {
 				case nameof( IPdmWorkflowService.PlanUnCheckoutAsync ):
-					OnPlanUnCheckout( (PlanUnCheckoutRequest)args![ 0 ]! );
-					break;
+				OnPlanUnCheckout( ( PlanUnCheckoutRequest )args![ 0 ]! );
+				break;
 				case nameof( IPdmWorkflowService.ExecuteUnCheckoutAsync ):
-					OnExecuteUnCheckout( (ExecuteUnCheckoutCommand)args![ 0 ]! );
-					break;
+				OnExecuteUnCheckout( ( ExecuteUnCheckoutCommand )args![ 0 ]! );
+				break;
 				case nameof( IPdmWorkflowService.PlanLogicalDeleteAsync ):
-					OnPlanLogicalDelete( (PlanLogicalDeleteRequest)args![ 0 ]! );
-					break;
+				OnPlanLogicalDelete( ( PlanLogicalDeleteRequest )args![ 0 ]! );
+				break;
 				case nameof( IPdmWorkflowService.ExecuteLogicalDeleteAsync ):
-					OnExecuteLogicalDelete( (ExecuteLogicalDeleteCommand)args![ 0 ]! );
-					break;
+				OnExecuteLogicalDelete( ( ExecuteLogicalDeleteCommand )args![ 0 ]! );
+				break;
 			}
 			return targetMethod.Invoke( Inner, args );
 		}

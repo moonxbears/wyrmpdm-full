@@ -5,3 +5,5 @@ T:System.Net.Http.HttpClientHandler;Direct outbound HTTP transport is forbidden 
 T:System.Net.WebClient;Direct network access is forbidden in wyrmpdm-full.
 T:System.Net.WebRequest;Direct network access is forbidden in wyrmpdm-full.
 T:System.Net.Sockets.TcpClient;Direct outbound sockets are forbidden in wyrmpdm-full.
+T:HackPDM.Core.Odoo.OdooRpc;Direct Odoo RPC access is forbidden outside HackPDM.Core. Route mutations through IPdmWorkflowService and reads through IPdmReadClient or IOdooReadOnlyGateway.
+T:HackPDM.Core.Odoo.OdooTransport;Direct Odoo transport access is forbidden outside HackPDM.Core.

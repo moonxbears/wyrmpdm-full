@@ -22,12 +22,17 @@ jobs:
 
       - name: Advance deps/lite to latest origin/wyrmpdm-lite
         shell: bash
+        env:
+          TARGET_REF: ${{ github.event.client_payload.sha || 'origin/wyrmpdm-lite' }}
         run: |
           set -euo pipefail
+          if [[ "$TARGET_REF" == -* ]]; then
+            echo "::error::Invalid target ref: $TARGET_REF"
+            exit 1
+          fi
           OLD_SHA="$(git -C deps/lite rev-parse --short HEAD)"
           git -C deps/lite fetch origin wyrmpdm-lite --tags
-          TARGET="${{ github.event.client_payload.sha || 'origin/wyrmpdm-lite' }}"
-          git -C deps/lite checkout "$TARGET"
+          git -C deps/lite checkout "$TARGET_REF"
           NEW_SHA="$(git -C deps/lite rev-parse --short HEAD)"
           echo "OLD_SHA=$OLD_SHA" >> "$GITHUB_ENV"
           echo "NEW_SHA=$NEW_SHA" >> "$GITHUB_ENV"

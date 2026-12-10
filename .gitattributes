@@ -1,8 +1,9 @@
 # files that will always have CRLF line endings on checkout
 * text=auto
 
-# shell scripts and git hooks must keep LF line endings
+# shell scripts, desktop entries, and git hooks must keep LF line endings
 *.sh text eol=lf
+*.desktop text eol=lf
 .githooks/* text eol=lf
 
 # don't change binary files

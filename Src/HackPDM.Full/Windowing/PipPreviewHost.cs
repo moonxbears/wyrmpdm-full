@@ -12,7 +12,6 @@ namespace HackPDM.Windowing;
 public sealed class PipPreviewHost : IPreviewHost
 {
 	private PipWindow? _pipWindow;
-	private PreviewSnapshot _lastSnapshot = new( null, string.Empty, "Preview" );
 
 	public bool SupportsPopOut => true;
 	public bool IsPoppedOut => _pipWindow is not null;
@@ -27,8 +26,7 @@ public sealed class PipPreviewHost : IPreviewHost
 			Content = new FontIcon { Glyph = "\uE73F", FontSize = 13 },
 		};
 		if( Application.Current?.Resources?.TryGetValue( "PaneIconButtonStyle", out object? styleObj ) == true
-			&& styleObj is Style style )
-		{
+			&& styleObj is Style style ) {
 			popOutButton.Style = style;
 		}
 		ToolTipService.SetToolTip( popOutButton, "Pop preview into Picture-in-Picture window" );
@@ -38,8 +36,7 @@ public sealed class PipPreviewHost : IPreviewHost
 
 	public void UpdatePreview( PreviewSnapshot snapshot )
 	{
-		_lastSnapshot = snapshot;
-		_pipWindow?.SetPreview( snapshot.Image, snapshot.StatusText, snapshot.Title );
+		this._pipWindow?.SetPreview( snapshot.Image, snapshot.StatusText, snapshot.Title );
 	}
 
 	public void ClosePopOut()
@@ -49,12 +46,9 @@ public sealed class PipPreviewHost : IPreviewHost
 		_pipWindow = null;
 		window.ReturnRequested -= OnWindowReturnRequested;
 		window.Closed -= OnWindowClosed;
-		try
-		{
+		try {
 			window.Close();
-		}
-		catch ( Exception ex )
-		{
+		} catch( Exception ex ) {
 			HackLogger.Warn( nameof( PipPreviewHost ), $"Closing PiP window failed: {ex.Message}", ex );
 		}
 		PopOutStateChanged?.Invoke();
@@ -64,13 +58,11 @@ public sealed class PipPreviewHost : IPreviewHost
 
 	private void TogglePopOut( PreviewSnapshot snapshot )
 	{
-		if( _pipWindow is not null )
-		{
+		if( _pipWindow is not null ) {
 			ClosePopOut();
 			return;
 		}
 
-		_lastSnapshot = snapshot;
 		PipWindow window = new();
 		window.ReturnRequested += OnWindowReturnRequested;
 		window.Closed += OnWindowClosed;
