@@ -1,6 +1,6 @@
 # AGENTS.md — wyrmpdm-full Engineering Contract
 
-Mandatory operating rules for AI coding agents working in `wyrmpdm-full`. Follow every rule literally; never bypass build, architecture, or test guards.
+Mandatory operating rules for AI coding agents working in `wyrmpdm-full`. Follow every rule literally; never bypass build, architecture, concurrency, or test guards.
 
 ---
 
@@ -103,13 +103,13 @@ Mandatory operating rules for AI coding agents working in `wyrmpdm-full`. Follow
 - **Visual execution tracks (top-down layout):** Organize code into linear, easy-to-follow visual tracks. Keep sequential phase steps (`PreExecute -> Execute -> PostExecute`, or `Plan` and `Execute` counterparts) and tightly coupled helper tracks physically adjacent in top-down reading order so readers follow execution linearly without jumping across distant regions.
 - **Avoid deep nesting:** Keep control flow flat. Prefer early-return guard clauses, fail-fast throws, switch expressions, and extracted helpers over deeply nested `if`/`else`/`try` pyramids.
 - **Avoid long functions and classes:** Constrain method and class length strictly. Split oversized methods, ViewModels, Views, and orchestrators whenever a unit grows beyond one focused responsibility or mixes lifecycle phases.
-- **SLOC discipline & Lite codebase budget:** Do not drown the project in boilerplate, ceremony, or redundant wrappers; keep `deps/lite` code file lines (`*.cs`, `*.xaml`) under ~70k total where possible by favoring concise, deduplicated abstractions and deleting superseded code. Strictly forbid SLOC line-cramming (never pack multi-statement blocks/catches onto single lines or strip XML docs to game line counts).
+- **SLOC discipline & Lite codebase budget:** Avoid boilerplate, ceremony, and redundant wrappers; keep `deps/lite` code lines (`*.cs`, `*.xaml`) under ~70k total where possible by favoring concise, deduplicated abstractions and deleting superseded code. **Strictly forbid SLOC line-cramming** (never pack multi-statement blocks/catches onto single lines or strip XML docs to game line counts).
 - **Fail-fast boundary validation:** Validate inputs at every public API, command handler, and rule entry point; throw immediately (`ArgumentNullException`, `ArgumentException`, `ArgumentOutOfRangeException` for null, empty, out-of-range, or non-finite `double`/`float` values). Never silently clamp, swallow, or coerce invalid inputs.
 
 ### Strong Typing, Generics & Performant Types
 
 - **Avoid `object` wrappers and untyped bags:** Do not use `object`, `dynamic`, `Dictionary<string, object>`, or generic `object`-backed wrapper types as shortcuts for polymorphism, registries, event payloads, or state containers.
-- **Default to generics and low-allocation types:** Use strongly typed generic APIs (`<T>` with explicit constraints) and performant, allocation-conscious types (e.g., `readonly struct`, `record struct`, `Span<T>` / `ReadOnlySpan<T>`, `ValueTask<T>`, or specialized collections) to maintain compile-time safety and prevent boxing, unboxing, and avoidable heap allocations.
+- **Default to generics and low-allocation types:** Use strongly typed generic APIs (`<T>` with explicit constraints) and allocation-conscious types (`readonly struct`, `readonly record struct`, `Span<T>` / `ReadOnlySpan<T>`, `ImmutableArray<T>`, `FrozenDictionary<TKey, TValue>`, `ValueTask<T>`) to preserve compile-time safety and eliminate boxing, unboxing, and avoidable heap allocations.
 - **Contain unavoidable type erasure:** When heterogeneous storage, plugin/extension registries, serialization, or external interop genuinely requires internal type erasure, isolate it behind a strongly typed generic facade (e.g., typed keys/tokens and generic `Register<T>` / `Resolve<T>` methods) so runtime casting (`as`, `(T)`) never leaks into consumer code.
 - **Eliminate wrappers during refactors:** When modifying legacy code that relies on `object` boxing or runtime downcasting, replace it with strongly typed generic equivalents unless blocked by an external API contract (which must be noted briefly in place).
 
@@ -134,75 +134,200 @@ CI does NOT run `dotnet format` or `EnforceCodeStyleInBuild` — apply manually 
 | Whitespace & EOL | `*.cs`: **tabs** (width `4`), **CRLF**, **no trailing newline** (`insert_final_newline = false`). `*.sh`, `*.desktop`, and `.githooks/*`: **LF mandatory** (`.gitattributes`). |
 | Types & `this.` | Explicit types everywhere (**no `var`**). Qualify all instance fields, properties, methods, and events with **`this.`**. |
 | Braces | **Allman** (newline before `{`) on `types,methods` ONLY; **K&R** (same-line `{`) on control blocks; `else`/`catch`/`finally` on same line as `}`; braces required when multiline. |
-| Spacing | **No space** after control-flow keywords (`if(`, `foreach(`, `while(`); **spaces inside** non-empty parens/brackets (`Foo( a, b )`, `if( x )`, `arr[ i ]`); no spaces inside empty `()`/`[]`. |
+| Spacing | **No space** after control-flow keywords (`if(`, `foreach(`, `while(`, `lock(`, `using(`, `catch(`); **spaces inside** non-empty parens/brackets (`Foo( a, b )`, `if( x )`, `arr[ i ]`); no spaces inside empty `()`/`[]`. |
 | Structure & Naming | File-scoped namespaces; `System` usings first outside namespace with blank-line separated groups; `_camelCase` private/internal instance fields, `s_camelCase` static private/internal fields, `IPascalCase`, `PascalCase`, `camelCase`. |
-| Modern C# & Docs | Prefer `System.Threading.Lock`, primary constructors, and expression-bodied properties/accessors/indexers (block bodies for methods, ctors, operators). **Forbid SLOC line-cramming**: never pack multi-statement blocks/catches onto single lines or strip XML docs to shrink LOC. |
+| Modern C# | Prefer `System.Threading.Lock`, primary constructors, and expression-bodied properties/accessors/indexers (block bodies for methods, ctors, operators). |
 
 ```csharp
 public int ResolveIndex( string[] items, int target )
 {
 	ArgumentNullException.ThrowIfNull( items );
 	if( target < 0 || target >= items.Length ) {
-		this._logger.LogWarning( "Index out of range." );
+		this._logger.LogWarning( "Index {Target} out of range.", target );
 		throw new ArgumentOutOfRangeException( nameof( target ) );
 	}
 
 	string key = items[ target ];
 	int slot = this.FindSlot( key );
 	if( slot >= 0 ) {
-		this._logger.LogDebug( "Resolved slot." );
+		this._logger.LogDebug( "Resolved slot {Slot} for {Key}.", slot, key );
 	} else {
-		this._logger.LogWarning( "Slot missing." );
+		this._logger.LogWarning( "Slot missing for {Key}.", key );
 	}
 
 	return slot;
 }
+
 ```
 
 ---
 
-## 4. Redesigns, Legacy Replacement & Deletion Policy
+## 4. Asynchronous Programming, Concurrency & Race-Condition Safety
 
-- **Replace cleanly; avoid shims:** Prefer clean replacement over backwards-compatibility shims, dual code paths, or adapter-side workarounds unless explicitly requested by the user.
-- **Atomic deletion in the same change:** When replacing or refactoring a component, delete all superseded source files, dead helpers, duplicate utilities, unused `<PackageReference>`/`<ProjectReference>` entries, unused config/MSBuild keys, and stale documentation in the same change.
-- **Zero dead or test-only production code:** Never add or retain unused production methods, constructors, flags, or `#if` branches solely to support tests.
-- **Zero reflection/stringly-typed guard escapes:** Never use `GetConstructors()`, `Type.GetType()`, or string member/type lookups to evade `BannedSymbols.Full.txt`/`BannedSymbols.FullLibs.txt`, `DisableTransitiveProjectReferences`, or `PEReader` parity tests. Expose clean typed factories or port contracts on the owning layer instead.
+### 4.1 Choosing the Right Async Return Type
+
+| Return Type | When to Use | Mandatory Invariants |
+| --- | --- | --- |
+| `Task` / `Task<T>` | **Default** for all asynchronous operations, public port contracts, and methods that usually complete asynchronously (RPC, disk I/O, locks). | Safe to await, compose (`Task.WhenAll`), or cache. Always suffix method names with `Async`. |
+| `ValueTask` / `ValueTask<T>` | **Hot paths only** where the operation frequently completes synchronously (cache hits, buffered reads, pooled state checks) and allocation reduction matters. | **Single-consumption contract:** MUST be awaited at most once, MUST NOT be stored in fields, MUST NOT be passed to concurrent consumers, and MUST NOT call `.GetAwaiter().GetResult()` before `IsCompleted == true`. Call `.AsTask()` if fan-out (`Task.WhenAll`) or repeated observation is needed. |
+| `IAsyncEnumerable<T>` | Streaming multi-item async queries, paged RPC reads, or continuous event streams (`IPdmEventStream`). | Accept `[EnumeratorCancellation] CancellationToken cancellationToken = default` and forward it inside the iterator. |
+| `async void` | **Banned everywhere** except top-level UI event handlers where the framework signature mandates `void`. | Inside an `async void` UI handler, wrap the entire body in `try/catch` that logs and surfaces failure state so unobserved exceptions never terminate the process. |
+
+### 4.2 When to Use `async`/`await` vs. Task Elision
+
+* **Default to `async`/`await`:** Use `async`/`await` whenever a method contains `using` / `await using`, `try`/`catch`/`finally`, lock/semaphore release logic, multiple awaits, argument validation before async work, or post-await shaping.
+* **Never elide inside resource or error scopes:** Returning a `Task` directly inside a `using`, `try`, or lock block disposes the resource or exits the `catch` handler *before* the asynchronous operation completes.
+* **Permitted elision:** Returning a `Task` directly (`return this._client.GetEntryAsync( id, cancellationToken );`) is permitted ONLY for pure, trivial single-line pass-through wrappers with no `using`, `try`, lock, or follow-up work.
+
+### 4.3 `Task.Run` Boundary Rules
+
+* **NEVER use `Task.Run` in library or headless layers** (`HackPDM.Core`, `Full.Graph`, `Full.Theming`, `Presentation`, `Full.Presentation`, `Adapters.Common`, `Adapters.Api`, `Adapters.Mcp`):
+* Never wrap synchronous work in `Task.Run` to fabricate a fake async API ("async-over-sync"). Expose synchronous CPU-bound operations as synchronous methods so callers decide scheduling.
+* Never wrap already-asynchronous I/O or RPC calls in `Task.Run`.
+
+
+* **DO use `Task.Run` at Desktop UI boundaries** (`HackPDM.UI.Kernel`, `HackPDM.Lite`, `HackPDM.Full`) **only** to offload genuinely CPU-bound or blocking local work (e.g., SolidWorks OLE/CFBF parsing, file hashing, Sugiyama graph layout, bulk local directory scans) off the UI `DispatcherQueue` thread, passing `cancellationToken` and awaiting the result before marshaling UI updates back.
+* **NEVER use unowned fire-and-forget (`_ = Task.Run( ... )` or `_ = SomeAsync()`):** Every background task MUST have an explicit lifecycle owner (scoped `CancellationTokenSource`, hosted worker, or `Channel<T>` consumer) and deterministic exception observation/logging.
+
+### 4.4 `SynchronizationContext`, Thread Affinity & Zero Sync-over-Async
+
+* **Library `ConfigureAwait( false )`:** Every `await` in non-UI layers (`Core`, `Full.Graph`, `Full.Theming`, `Presentation`, `Full.Presentation`, headless `Adapters.*`) MUST use `.ConfigureAwait( false )`.
+* **Explicit UI-thread marshaling:** In UI layers (`UI.Kernel`, `Lite`, `Full`), never mutate UI elements, `ObservableCollection<T>`, or data-bound properties from a thread-pool continuation. Marshal all UI-bound mutations explicitly onto the UI `DispatcherQueue` (or keep UI-layer continuations on the UI context intentionally).
+* **Zero sync-over-async:** Strictly ban `.Result`, `.Wait()`, and `.GetAwaiter().GetResult()` on tasks in production code — blocking a thread on an async operation causes UI deadlocks and thread-pool starvation. Make the call chain async end-to-end.
+
+### 4.5 Cancellation & Bounded Concurrency
+
+* **End-to-end cancellation propagation:** Every async method MUST accept `CancellationToken cancellationToken = default` as its final parameter and forward it to every downstream I/O, RPC, lock, delay, and loop boundary (`cancellationToken.ThrowIfCancellationRequested()`).
+* **Do not treat cancellation as failure:** Let `OperationCanceledException` propagate (or handle it explicitly at UI/adapter boundaries as a clean cancel). Never log expected cancellations as errors or swallow them into `false`/`null` silently.
+* **Bound fan-out concurrency:** Never run unbounded `Task.WhenAll` over arbitrary user-selected file lists, CAD assemblies, or RPC batches. Enforce explicit concurrency limits via `Parallel.ForEachAsync` (`new ParallelOptions { MaxDegreeOfParallelism = ..., CancellationToken = cancellationToken }`) or a bounded `SemaphoreSlim`.
+
+### 4.6 Race-Condition Prevention & Synchronization Primitive Matrix
+
+Choose the weakest, safest primitive that enforces the invariant — **never leave shared mutable state unguarded across threads**:
+
+| Concurrency Scenario | Required Primitive / Pattern | Critical Guardrail |
+| --- | --- | --- |
+| Shared read-heavy state / snapshots | **Immutability + atomic swap** (`readonly record struct`, `ImmutableArray<T>`, `Interlocked.Exchange`) | Preferred first choice. Readers see a consistent snapshot with zero lock contention. |
+| Short, synchronous in-memory critical section | `System.Threading.Lock` (`lock( this._gate )`) | Keep hold duration tiny. **NEVER** `await`, perform I/O, or invoke unknown external callbacks/events while holding a `Lock` (prevents deadlocks and lock-order inversions). |
+| Critical section that must span `await` | `SemaphoreSlim( 1, 1 )` (`await this._gate.WaitAsync( cancellationToken )`) | Always release in `finally`. `SemaphoreSlim` is **non-reentrant** — never call a helper that re-acquires the same semaphore. |
+| Cross-operation PDM mutations | `IPdmOperationLock` | All Core PDM mutations MUST serialize through `IPdmOperationLock`; never invent ad-hoc static locks around workflows. |
+| Single counters, flags, state transitions | `Interlocked` (`Increment`, `Exchange`, `CompareExchange`) | Never use `volatile` alone for compound read-modify-write invariants (`if( !this._flag ) { this._flag = true; }`). |
+| Concurrent key-value cache/registry | `ConcurrentDictionary<TKey, TValue>` (`GetOrAdd`, `AddOrUpdate`) | Avoid check-then-act (`ContainsKey` -> `Add`). Note: `GetOrAdd`'s value factory can execute concurrently for the same key; wrap expensive or side-effecting initialization in `Lazy<T>` or serialize creation. |
+| Producer-consumer queues & event pipelines | `System.Threading.Channels.Channel<T>` | Prefer `Channel.CreateBounded<T>` with an explicit `BoundedChannelFullMode` backpressure policy over `lock` + `Queue<T>` polling loops. |
+| Stale async UI updates (search, filter, selection, graph reload) | **Latest-wins CTS or monotonic version token** | Cancel & dispose the previous `CancellationTokenSource` before starting the new load, AND/OR capture `long version = Interlocked.Increment( ref this._loadVersion )` and discard stale completions if `version != Volatile.Read( ref this._loadVersion )`. |
+
+```csharp
+public async Task<GraphSnapshot> ReloadAsync( GraphFilter filter, CancellationToken cancellationToken = default )
+{
+	ArgumentNullException.ThrowIfNull( filter );
+
+	long requestVersion = Interlocked.Increment( ref this._reloadVersion );
+	CancellationTokenSource linkedCts = this.ReplaceActiveReloadCts( cancellationToken );
+	try {
+		GraphSnapshot snapshot = await this._graphService
+			.BuildSnapshotAsync( filter, linkedCts.Token )
+			.ConfigureAwait( false );
+
+		if( requestVersion != Volatile.Read( ref this._reloadVersion ) ) {
+			throw new OperationCanceledException( linkedCts.Token );
+		}
+
+		return snapshot;
+	} finally {
+		this.ReleaseReloadCts( linkedCts );
+	}
+}
+
+```
+
+### 4.7 Resource Lifetime & Deterministic Disposal
+
+* **Single owner per disposable:** Every `IDisposable` / `IAsyncDisposable` (`FileStream`, `CancellationTokenSource`, `SemaphoreSlim`, event subscriptions, `Channel` writers) MUST have one clear owner and deterministic teardown via `using`, `await using`, or parent `Dispose`/`DisposeAsync`.
+* **Safe disposal under concurrency:** Guard `Dispose` idempotently (`Interlocked.Exchange( ref this._disposed, 1 ) == 0`) so concurrent teardown paths never double-dispose or throw `ObjectDisposedException` mid-shutdown.
 
 ---
 
-## 5. Non-Negotiable Hard Bans
+## 5. Production Resilience: Error Boundaries, Diagnostics & Safe File I/O
+
+* **Strict exception hygiene:**
+* Catch only specific, recoverable exceptions inside libraries (`Core`, `Full.*`, `Presentation`). Never use empty `catch` blocks or broad `catch( Exception )` that hide bugs or corrupt state.
+* Broad `catch( Exception ex )` is permitted ONLY at top-level execution boundaries (UI command/event boundaries, adapter request dispatchers, background loop roots) where it MUST log the exception with context, preserve invariants, and translate it into a structured error/outcome DTO.
+* Always rethrow with `throw;` (never `throw ex;`) to preserve original stack traces; capture cross-thread exceptions with `ExceptionDispatchInfo.Capture( ex ).Throw()` when needed.
+
+
+* **Structured logging & secret redaction:**
+* Always use structured message templates (`this._logger.LogWarning( "Checkout failed for {EntryId}.", entryId )`) or `[LoggerMessage]` source-generated delegates on hot paths — never interpolated strings in log calls.
+* Never log passwords, session cookies, API/MCP tokens (`WYRMPDM_MCP_TOKEN`), keychain payloads, or raw authorization headers.
+
+
+* **Crash-safe PDM file I/O & path hygiene:**
+* When writing or replacing local workspace/CAD/settings files, write to a sibling temp file, flush to disk, and replace atomically so crashes or cancellations never leave half-written user files.
+* Open async file streams with `FileOptions.Asynchronous` and explicit `FileShare` modes.
+* Canonicalize and validate workspace-relative paths (`Path.GetFullPath`, root-containment check) to block path-traversal (`..`) escapes and handle Windows/Linux/macOS separator and casing differences deterministically.
+
+
+
+---
+
+## 6. Redesigns, Legacy Replacement & Deletion Policy
+
+* **Replace cleanly; avoid shims:** Prefer clean replacement over backwards-compatibility shims, dual code paths, or adapter-side workarounds unless explicitly requested by the user.
+* **Atomic deletion in the same change:** When replacing or refactoring a component, delete all superseded source files, dead helpers, duplicate utilities, unused `<PackageReference>`/`<ProjectReference>` entries, unused config/MSBuild keys, and stale documentation in the same change.
+* **Zero dead or test-only production code:** Never add or retain unused production methods, constructors, flags, or `#if` branches solely to support tests.
+* **Zero reflection/stringly-typed guard escapes:** Never use `GetConstructors()`, `Type.GetType()`, or string member/type lookups to evade `BannedSymbols.Full.txt`/`BannedSymbols.FullLibs.txt`, `DisableTransitiveProjectReferences`, or `PEReader` parity tests. Expose clean typed factories or port contracts on the owning layer instead.
+
+---
+
+## 7. Non-Negotiable Hard Bans
 
 1. **Hardcoding & Magic Workarounds**
-   - Never commit personal/developer strings, local machine paths, unrelated host container names, or placeholder all-zero image digests as runtime fallbacks.
-   - Never bypass E2E container/port guards, mask broken invariants with silent fallbacks, duplicate uncatalogued `OperationDescriptor` fallback tables across adapters (register them in `CoreOperationCatalog`), or use reflection to bypass architecture checks.
+* Never commit personal/developer strings, local machine paths, unrelated host container names, or placeholder all-zero image digests as runtime fallbacks.
+* Never bypass E2E container/port guards, mask broken invariants with silent fallbacks, duplicate uncatalogued `OperationDescriptor` fallback tables across adapters (register them in `CoreOperationCatalog`), or use reflection to bypass architecture checks.
+
+
 2. **Fake or Tautological Tests**
-   - Never write mock-return-only tests that merely assert a stub's canned output.
-   - Never treat silent skips (missing adapter DLLs in `FullParityArchitectureTests` or missing `ODOO_URL` in `HackPDM.Tests`) as passing coverage — report exact skip counts.
-   - Never write brittle `File.ReadAllText`/`IndexOf` source-grep tests where behavioral tests or `PEReader` IL metadata checks belong.
-   - Never synchronize tests with wall-clock `Task.Delay` sleeps (use deterministic signals/fakes), and never mutate shared statics (`OdooDefaults.Instance`, `HackDefaults.Instance`, `PdmConstants.TemporaryPath`, process env vars) outside `[Collection(..., DisableParallelization = true)]`.
-   - Use hand-rolled test doubles only — **never add Moq, NSubstitute, or FakeItEasy**.
+* Never write mock-return-only tests that merely assert a stub's canned output.
+* Never treat silent skips (missing adapter DLLs in `FullParityArchitectureTests` or missing `ODOO_URL` in `HackPDM.Tests`) as passing coverage — report exact skip counts.
+* Never write brittle `File.ReadAllText`/`IndexOf` source-grep tests where behavioral tests or `PEReader` IL metadata checks belong.
+* Never synchronize tests with wall-clock `Task.Delay` sleeps (use deterministic signals/fakes), and never mutate shared statics (`OdooDefaults.Instance`, `HackDefaults.Instance`, `PdmConstants.TemporaryPath`, process env vars) outside `[Collection(..., DisableParallelization = true)]`.
+* Use hand-rolled test doubles only — **never add Moq, NSubstitute, or FakeItEasy**.
+
+
 3. **Partial Implementations**
-   - Never leave `TODO`/`NotImplementedException` stubs, placeholder handlers, or half-wired `IFeatureModule`/`UiSlotKeys` registrations and report work complete.
-   - Never leave cross-adapter parity gaps (implementing a command or policy guard in one adapter host while omitting sibling hosts).
+* Never leave `TODO`/`NotImplementedException` stubs, placeholder handlers, or half-wired `IFeatureModule`/`UiSlotKeys` registrations and report work complete.
+* Never leave cross-adapter parity gaps (implementing a command or policy guard in one adapter host while omitting sibling hosts).
+
+
 4. **Orphaned Legacy Code & Boilerplate Bloat**
-   - Never leave commented-out code blocks, parallel `_old`/`_v2` classes, copy-pasted duplicate helpers/encoders, unused NuGet packages, or orphaned files after a refactor.
-   - Never drown the codebase in boilerplate, ceremony, or redundant wrappers that bloat SLOC (keep `deps/lite` code lines under ~70k where possible), and never game line counts via single-line cramming or stripping XML docs.
+* Never leave commented-out code blocks, parallel `_old`/`_v2` classes, copy-pasted duplicate helpers/encoders, unused NuGet packages, or orphaned files after a refactor.
+* Never bloat SLOC with redundant wrappers/ceremony, and never game line counts via SLOC line-cramming or stripping XML docs.
+
+
 5. **Unverified Completion**
-   - Never claim a task is done without executing real build, analyzer, format, and test commands for every affected solution/project.
-   - Always report exact pass/fail/skip counts and explicitly state any suites not executed in the current environment.
+* Never claim a task is done without executing real build, analyzer, format, and test commands for every affected solution/project.
+* Always report exact pass/fail/skip counts and explicitly state any suites not executed in the current environment.
+
+
 6. **Coupled Monoliths, Ad-Hoc Peer Pipelines & Naming Drift**
-   - Never bolt new workflows, UI features, or adapters into monolithic switches, god-classes, or bespoke one-off peer pipelines; extend through narrow interfaces, pluggable registration, and uniform phase-execution contracts.
-   - Never introduce synonym drift across related operations or bury control flow in deeply nested pyramids or oversized functions/classes.
+* Never bolt new workflows, UI features, or adapters into monolithic switches, god-classes, or bespoke one-off peer pipelines; extend through narrow interfaces, pluggable registration, and uniform phase-execution contracts.
+* Never introduce synonym drift across related operations or bury control flow in deeply nested pyramids or oversized functions/classes.
+
+
+7. **Async Deadlocks, Fire-and-Forget & Concurrency Races**
+* Never block on async code (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`), never write `async void` outside guarded UI event handlers, and never use `Task.Run` in non-UI libraries or for unowned fire-and-forget work.
+* Never hold `System.Threading.Lock` across `await`/I/O/callbacks, never await a `ValueTask` twice, never mutate shared state or UI collections without synchronization/marshaling, and never swallow exceptions or cancellation tokens.
+
+
 
 ---
 
-## 6. Mandatory Agent Workflow, Verification Commands & Definition of Done
+## 8. Mandatory Agent Workflow, Verification Commands & Definition of Done
 
 ### 5-Step Execution Loop
 
 1. **Inspect:** Read target files, `.csproj` references, architecture/parity tests, and `.editorconfig` conventions before editing.
-2. **Plan:** Outline the exact change, affected layer boundaries, decoupled extension points/phase interfaces, and an explicit removal/migration list for all superseded code, packages, and docs.
-3. **Implement:** Write decoupled, flat, compact, boilerplate-free, strongly typed code with top-down visual tracks, canonical naming, Core port interfaces, SLAP, fail-fast validation, and `.editorconfig` formatting.
+2. **Plan:** Outline the exact change, affected layer boundaries, decoupled extension points/phase interfaces, concurrency/cancellation ownership, and an explicit removal/migration list for all superseded code, packages, and docs.
+3. **Implement:** Write decoupled, flat, compact, strongly typed, race-free async/sync code with top-down visual tracks, canonical naming, Core port interfaces, SLAP, fail-fast validation, atomic file I/O, and `.editorconfig` formatting.
 4. **Delete & Reconcile:** Atomically remove all superseded files, dead helpers, duplicate utilities, unused packages/refs, and stale docs.
 5. **Verify:** Run real build, format, test, and (when applicable) publish/E2E verification commands and confirm end-to-end behavior from actual output.
 
@@ -227,6 +352,7 @@ dotnet test deps/lite/Src/HackPDM.Tests/HackPDM.Tests.csproj -c Release
 #    because dotnet format silently exits 0 for files not included in the target solution)
 dotnet format HackPDM.Full.sln --verify-no-changes --include <full-or-lite-changed-files>
 dotnet format HackPDM.Adapters.sln --verify-no-changes --include <adapter-changed-files>
+
 ```
 
 **Zero-adapter & asset-count publish audit** (required for `.csproj`, MSBuild, `Assets/`, or packaging edits):
@@ -237,6 +363,7 @@ dotnet publish Src/HackPDM.Full/HackPDM.Full.csproj -c Release -f net10.0-deskto
 
 # Windows WinUI 3 unpackaged (win-x64)
 dotnet publish Src/HackPDM.Full/HackPDM.Full.csproj -c Release -f net10.0-windows10.0.26100.0 -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -p:WindowsPackageType=None -o publish/HackPDM
+
 ```
 
 Confirm `publish/HackPDM` has zero `HackPDM.Adapters.*`, `Microsoft.AspNetCore.*`, `Grpc.*`, `HotChocolate.*`, or `ModelContextProtocol*` DLLs and exact asset counts (`16` TTFs, `224` Icons, `9` StatusIcons).
@@ -250,12 +377,15 @@ dotnet build Src/HackPDM.Full/HackPDM.Full.csproj -f net10.0-desktop -p:Platform
 # Opaque-box E2E build & run (managed containers MUST use prefix e2e_; host ports 8069 & 5432 are FORBIDDEN; default loopback 28069)
 dotnet build Src/HackPDM.Full/HackPDM.Full.csproj -f net10.0-desktop -p:Platform=x64 -p:EnableAutomationAdapter=true -c Debug
 python3 tests/e2e/run_e2e.py --suite client --tier all
+
 ```
 
 ### Definition of Done
 
-- [ ] All edits obey layer/port boundaries (`RS0030` clean, zero `HackPDM.Full*` in `deps/lite`, zero concrete/static/disk/WinUI leakage) and extend via decoupled interfaces, pluggable registration, and uniform phase-execution contracts for peer processes.
-- [ ] Every modified unit upholds SLAP, top-down visual tracks, flat control flow (no deep nesting), compact functions/classes, SLOC discipline (no boilerplate bloat; keep `deps/lite` under ~70k code lines where possible without line-cramming), strong typing and low-allocation generics (no untyped `object`/`dynamic` bags or leaked consumer casts), canonical naming (no synonym drift), fail-fast boundary validation, and `.editorconfig` rules (scoped `dotnet format --verify-no-changes` passes; `*.sh`/`*.desktop`/`.githooks/*` remain LF).
-- [ ] All superseded code, dead helpers, duplicate utilities, unused packages/refs, and stale docs are deleted atomically; zero `TODO` stubs or commented-out code remain.
-- [ ] All affected builds and test suites pass (`HackPDM.Full.sln`, `HackPDM.Full.Tests`, `HackPDM.Adapters.sln` -> `HackPDM.Adapters.Tests` + `AutomationBridge.Tests`, `HackPDM.Tests`), with exact pass/fail/skip counts reported.
-- [ ] Zero-adapter publish & lockstep asset counts (`16` TTFs, `224` Icons, `9` StatusIcons) hold; `deps/lite` is clean with no dangling/unpushed submodule pointer (and local `deps/odoo` is committed/pushed separately when modified).
+* [ ] All edits obey layer/port boundaries (`RS0030` clean, zero `HackPDM.Full*` in `deps/lite`, zero concrete/static/disk/WinUI leakage) and extend via decoupled interfaces, pluggable registration, and uniform phase-execution contracts for peer processes.
+* [ ] Every modified unit upholds SLAP, top-down visual tracks, flat control flow, compact functions/classes, SLOC discipline (under ~70k code lines in `deps/lite` where possible without line-cramming), strong typing and low-allocation generics, canonical naming, fail-fast validation, and `.editorconfig` rules (scoped `dotnet format --verify-no-changes` passes; `*.sh`/`*.desktop`/`.githooks/*` remain LF).
+* [ ] All async and concurrent code obeys return-type contracts (`Task` vs. `ValueTask` vs. `IAsyncEnumerable`), safe `async`/`await` scoping, `Task.Run` boundary rules, library `ConfigureAwait( false )`, UI-thread marshaling, zero sync-over-async, end-to-end `CancellationToken` propagation, bounded concurrency, proper synchronization primitives, and deterministic disposal.
+* [ ] Error handling, structured logging (zero secret leakage), and atomic/validated PDM file I/O are production-safe.
+* [ ] All superseded code, dead helpers, duplicate utilities, unused packages/refs, and stale docs are deleted atomically; zero `TODO` stubs or commented-out code remain.
+* [ ] All affected builds and test suites pass (`HackPDM.Full.sln`, `HackPDM.Full.Tests`, `HackPDM.Adapters.sln` -> `HackPDM.Adapters.Tests` + `AutomationBridge.Tests`, `HackPDM.Tests`), with exact pass/fail/skip counts reported.
+* [ ] Zero-adapter publish & lockstep asset counts (`16` TTFs, `224` Icons, `9` StatusIcons) hold; `deps/lite` is clean with no dangling/unpushed submodule pointer (and local `deps/odoo` is committed/pushed separately when modified).
